@@ -1,0 +1,1 @@
+export const model = { packages: [], query: '', loading: false, error: null, get visible() { const q=this.query.trim().toLocaleLowerCase(); return this.packages.filter(p=>!q||`${p.name} ${p.version}`.toLocaleLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name)); } };

@@ -1,0 +1,2 @@
+import { model } from './model.js'; import { view } from './view.js';
+export const controller={async load(){model.loading=true;view.render();view.el('refresh').disabled=true;try{model.packages=await window.__TAURI__.core.invoke('get_software');model.error=null}catch(e){model.error=String(e)}finally{model.loading=false;view.el('refresh').disabled=false;view.render()}},bind(){view.el('search').addEventListener('input',e=>{model.query=e.target.value;view.render()});view.el('refresh').addEventListener('click',()=>this.load());this.load()}};
