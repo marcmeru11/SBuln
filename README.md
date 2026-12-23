@@ -4,8 +4,9 @@ Primera entrega de SBuln para Linux: inventario local de paquetes Debian mediant
 
 ## Estructura
 
-- `src/core`: modelo normalizado, puerto de descubrimiento y servicio de inventario.
+- `src/core`: modelo normalizado, puertos de descubrimiento e historial, y servicios de inventario.
 - `src/adapters/linux/dpkg.rs`: integración Linux con dpkg.
+- `src/adapters/storage/sqlite_history.rs`: almacenamiento local de escaneos y sus paquetes.
 - `src/interfaces/cli.rs`: salida de inventario para terminal.
 - `src/interfaces/desktop.rs`: ventana Tauri y comando usado por la vista.
 - `frontend`: interfaz organizada en modelo, vista y controlador.
@@ -16,6 +17,7 @@ Primera entrega de SBuln para Linux: inventario local de paquetes Debian mediant
 cargo run -- inventory
 cargo run -- inventory --search firefox
 cargo run -- inventory --json
+cargo run -- history
 cargo tauri dev
 ```
 
@@ -30,4 +32,4 @@ sudo apt install pkg-config libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
 cargo install tauri-cli --version 2.13.1 --locked
 ```
 
-El inventario no requiere privilegios ni realiza cambios en el sistema. Cada paquete incluye nombre, versión, ecosistema Debian e identificador PURL; los campos que dpkg no proporciona quedan vacíos. Consultas OSV, SQLite, historial y acciones para los elementos seleccionados son los siguientes incrementos.
+El inventario no requiere privilegios ni realiza cambios en el sistema. Cada consulta de inventario guarda un escaneo SQLite en `$XDG_DATA_HOME/sbuln/inventory.sqlite3` o `~/.local/share/sbuln/inventory.sqlite3`. El historial compara paquetes añadidos, eliminados y versiones cambiadas respecto al escaneo anterior. Cada paquete incluye nombre, versión, ecosistema Debian e identificador PURL; los campos que dpkg no proporciona quedan vacíos. NVD, CISA KEV y el análisis de vulnerabilidades siguen pendientes.
