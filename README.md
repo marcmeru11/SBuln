@@ -27,9 +27,11 @@ La interfaz está separada en frontend (`model.js`, `view.js`, `controller.js`) 
 
 ```sh
 sudo apt install pkg-config libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
-  build-essential curl wget file libxdo-dev libssl-dev \
+  build-essential curl wget file libxdo-dev libssl-dev gnome-keyring \
   libayatana-appindicator3-dev librsvg2-dev
 cargo install tauri-cli --version 2.13.1 --locked
 ```
 
-El inventario no requiere privilegios ni realiza cambios en el sistema. Cada consulta de inventario guarda un escaneo SQLite en `$XDG_DATA_HOME/sbuln/inventory.sqlite3` o `~/.local/share/sbuln/inventory.sqlite3`. El historial compara paquetes añadidos, eliminados y versiones cambiadas respecto al escaneo anterior. Cada paquete incluye nombre, versión, ecosistema Debian e identificador PURL; los campos que dpkg no proporciona quedan vacíos. NVD, CISA KEV y el análisis de vulnerabilidades siguen pendientes.
+El inventario no requiere privilegios ni realiza cambios en el sistema. Los escaneos e historial se guardan en una base SQLCipher en `$XDG_DATA_HOME/sbuln/inventory.sqlite3` o, si esa variable no está definida, en `~/.local/share/sbuln/inventory.sqlite3`. La clave aleatoria se guarda en el Secret Service de Linux (por ejemplo, GNOME Keyring o KWallet); SBuln no la escribe junto a la base ni en el repositorio. La sesión de escritorio debe tener el almacén de secretos disponible y desbloqueado.
+
+Al abrir una base SQLite plaintext creada por versiones anteriores, SBuln la exporta a SQLCipher y verifica la copia cifrada antes de reemplazar el archivo. Si no puede acceder a la clave o completar la migración, se detiene y conserva la base original. El historial compara paquetes añadidos, eliminados y versiones cambiadas respecto al escaneo anterior. Cada paquete incluye nombre, versión, ecosistema Debian e identificador PURL; los campos que dpkg no proporciona quedan vacíos. NVD, CISA KEV y el análisis de vulnerabilidades siguen pendientes.

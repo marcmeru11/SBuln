@@ -1,11 +1,14 @@
 use std::{
     fs,
-    path::PathBuf,
+    io::Read,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use keyring::{Entry, Error as KeyringError};
 use rusqlite::{Connection, OptionalExtension, params};
+use zeroize::Zeroizing;
 
 use crate::core::{
     model::{installed_software::InstalledSoftware, scan::ScanSummary, scan_history::ScanHistory},
@@ -23,7 +26,65 @@ impl SqliteHistoryStore {
             fs::create_dir_all(parent)
                 .map_err(|error| format!("No se pudo crear la carpeta de datos: {error}"))?;
         }
-        let connection = Connection::open(path).map_err(db_error)?;
+        let backup_path = path.with_extension("sqlite3.plaintext-backup");
+        if !path.exists() && backup_path.exists() {
+            fs::rename(&backup_path, &path).map_err(|error| {
+                format!(
+                    "No se pudo recuperar la base anterior tras una migración interrumpida: {error}"
+                )
+            })?;
+        }
+
+        let entry =
+            Entry::new("com.sbuln.desktop", "inventory-database-key-v1").map_err(|error| {
+                format!("No se pudo acceder al almacén de secretos del sistema: {error}")
+            })?;
+        let key = match entry.get_password() {
+            Ok(key) => Zeroizing::new(key),
+            Err(KeyringError::NoEntry) => {
+                if path.exists() && !is_plaintext_database(&path) {
+                    return Err(format!(
+                        "La base {} parece cifrada pero no hay una clave en Secret Service. No se reemplazó la base ni se generó otra clave.",
+                        path.display()
+                    ));
+                }
+                let key = Zeroizing::new(generate_key()?);
+                entry.set_password(key.as_str()).map_err(|error| {
+                    format!("No se pudo guardar la clave de la base en Secret Service: {error}")
+                })?;
+                key
+            }
+            Err(error) => {
+                return Err(format!(
+                    "No se pudo recuperar la clave de SBuln desde Secret Service: {error}"
+                ));
+            }
+        };
+
+        let connection = if path.exists() {
+            match open_encrypted(&path, key.as_str()) {
+                Ok(connection) => {
+                    if backup_path.exists() {
+                        fs::remove_file(&backup_path).map_err(|error| format!("La base está cifrada, pero quedó una copia plaintext de migración que no se pudo borrar: {error}"))?;
+                    }
+                    connection
+                }
+                Err(encrypted_error) => {
+                    if is_plaintext_database(&path) {
+                        migrate_plaintext_database(&path, key.as_str())?;
+                        open_encrypted(&path, key.as_str()).map_err(|error| {
+                            format!("La migración de SBuln terminó, pero la base cifrada no abre: {error}")
+                        })?
+                    } else {
+                        return Err(format!(
+                            "No se pudo abrir la base cifrada. La clave del almacén de secretos no coincide o el archivo está dañado: {encrypted_error}"
+                        ));
+                    }
+                }
+            }
+        } else {
+            open_encrypted(&path, key.as_str()).map_err(db_error)?
+        };
         connection
             .execute_batch(
                 "PRAGMA foreign_keys = ON;
@@ -53,6 +114,75 @@ impl SqliteHistoryStore {
             connection: Mutex::new(connection),
         })
     }
+}
+
+fn open_encrypted(path: &Path, key: &str) -> Result<Connection, rusqlite::Error> {
+    let connection = Connection::open(path)?;
+    connection.pragma_update(None, "key", key)?;
+    connection.query_row("SELECT count(*) FROM sqlite_master", [], |row| {
+        row.get::<_, i64>(0)
+    })?;
+    Ok(connection)
+}
+
+fn is_plaintext_database(path: &Path) -> bool {
+    let mut header = [0u8; 16];
+    fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok_and(|_| header == *b"SQLite format 3\0")
+}
+
+fn migrate_plaintext_database(path: &Path, key: &str) -> Result<(), String> {
+    let temporary_path = path.with_extension("sqlite3.encrypted.tmp");
+    let backup_path = path.with_extension("sqlite3.plaintext-backup");
+    if temporary_path.exists() {
+        fs::remove_file(&temporary_path)
+            .map_err(|error| format!("No se pudo limpiar un temporal de migración: {error}"))?;
+    }
+    let cipher = Connection::open_in_memory().map_err(db_error)?;
+    cipher
+        .pragma_update(None, "key", key)
+        .map_err(|error| format!("No se pudo inicializar SQLCipher para la migración: {error}"))?;
+    let attach = format!(
+        "ATTACH DATABASE {} AS plaintext KEY ''; ATTACH DATABASE {} AS encrypted KEY {}; SELECT sqlcipher_export('encrypted', 'plaintext'); DETACH DATABASE encrypted; DETACH DATABASE plaintext;",
+        sql_quote(&path.to_string_lossy()),
+        sql_quote(&temporary_path.to_string_lossy()),
+        sql_quote(key),
+    );
+    cipher
+        .execute_batch(&attach)
+        .map_err(|error| format!("No se pudo cifrar la base SQLite existente: {error}"))?;
+    drop(cipher);
+    open_encrypted(&temporary_path, key)
+        .map_err(|error| format!("No se pudo verificar la base migrada: {error}"))?;
+
+    if backup_path.exists() {
+        fs::remove_file(&backup_path).map_err(|error| {
+            format!("No se pudo limpiar una copia anterior de migración: {error}")
+        })?;
+    }
+    fs::rename(path, &backup_path)
+        .map_err(|error| format!("No se pudo apartar la base original para migrar: {error}"))?;
+    if let Err(error) = fs::rename(&temporary_path, path) {
+        let _ = fs::rename(&backup_path, path);
+        return Err(format!(
+            "No se pudo instalar la base cifrada; se restauró la base original: {error}"
+        ));
+    }
+    fs::remove_file(&backup_path).map_err(|error| format!("La base está cifrada, pero no se pudo borrar la copia plaintext de migración {}: {error}", backup_path.display()))?;
+    Ok(())
+}
+
+fn sql_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+fn generate_key() -> Result<String, String> {
+    let mut random = [0u8; 32];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut random))
+        .map_err(|error| format!("No se pudo generar la clave SQLCipher: {error}"))?;
+    Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 impl ScanHistoryStore for SqliteHistoryStore {
