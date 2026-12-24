@@ -1,5 +1,9 @@
 use crate::{
-    adapters::{linux::dpkg::DpkgDiscovery, storage::sqlite_history::SqliteHistoryStore},
+    adapters::{
+        linux::dpkg::DpkgDiscovery,
+        storage::sqlite_history::SqliteHistoryStore,
+        vulnerabilities::{cisa_kev::CisaKevEnricher, nvd::NvdEnricher, osv::OsvSource},
+    },
     core::services::inventory,
 };
 
@@ -80,6 +84,111 @@ pub fn print_history() -> Result<(), i32> {
         );
     }
     Ok(())
+}
+
+pub fn analyze_vulnerabilities(json: bool) -> Result<(), i32> {
+    use crate::core::services::vulnerability_analysis;
+    let packages = inventory::discover(&DpkgDiscovery).map_err(|error| {
+        eprintln!("{error}");
+        1
+    })?;
+    let cache = SqliteHistoryStore::open_default().map_err(|error| {
+        eprintln!("{error}");
+        1
+    })?;
+    let osv = OsvSource;
+    let nvd = NvdEnricher;
+    let kev = CisaKevEnricher;
+    let report = vulnerability_analysis::analyze_and_cache(&packages, &osv, &[&nvd, &kev], &cache)
+        .map_err(|error| {
+            eprintln!("{error}");
+            1
+        })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).expect("serialización del análisis")
+        );
+    } else {
+        for source in &report.sources {
+            println!(
+                "{}: {}{}",
+                source.source,
+                if source.ok { "OK" } else { "ERROR" },
+                format!(" — {}", source.message)
+            );
+        }
+        println!("Hallazgos: {}", report.total_findings);
+        for finding in report.findings.iter().take(500) {
+            println!(
+                "{}  {}  {}  CVSS {}{}",
+                finding.package_id,
+                finding
+                    .aliases
+                    .iter()
+                    .find(|id| id.starts_with("CVE-"))
+                    .unwrap_or(&finding.vulnerability_id),
+                finding.severity.as_deref().unwrap_or("Sin severidad"),
+                finding
+                    .cvss_score
+                    .map(|score| score.to_string())
+                    .unwrap_or_else(|| "—".into()),
+                if finding.known_exploited {
+                    format!(
+                        "  KEV desde {}",
+                        finding
+                            .kev_date_added
+                            .as_deref()
+                            .unwrap_or("fecha desconocida")
+                    )
+                } else {
+                    String::new()
+                }
+            );
+        }
+        if report.total_findings > 500 {
+            println!("Mostrando los primeros 500. El análisis completo queda en JSON con --json.");
+        }
+    }
+    Ok(())
+}
+
+/// Performs an online smoke test against a fixed, known-vulnerable Debian
+/// source package. This checks OSV connectivity, PURL parsing and result mapping.
+pub fn check_osv() -> Result<(), i32> {
+    use crate::{
+        adapters::vulnerabilities::osv::OsvSource,
+        core::{
+            model::installed_software::InstalledSoftware,
+            ports::vulnerability_sources::VulnerabilitySource,
+        },
+    };
+
+    let package = InstalledSoftware {
+        id: "self-test:openssl".into(),
+        name: "openssl".into(),
+        version: "1.1.1n-0+deb11u1".into(),
+        vendor: None,
+        ecosystem: Some("debian".into()),
+        install_path: None,
+        package_url: Some("pkg:deb/debian/openssl@1.1.1n-0%2Bdeb11u1?arch=source".into()),
+    };
+    let findings = OsvSource.query(&[package]).map_err(|error| {
+        eprintln!("FALLO: OSV no respondió correctamente: {error}");
+        1
+    })?;
+    if findings.iter().any(|finding| {
+        finding.vulnerability_id == "DEBIAN-CVE-2022-0778"
+            || finding.aliases.iter().any(|alias| alias == "CVE-2022-0778")
+    }) {
+        println!("OK: OSV devolvió CVE-2022-0778 para OpenSSL 1.1.1n-0+deb11u1.");
+        Ok(())
+    } else {
+        eprintln!(
+            "FALLO: OSV respondió, pero no devolvió la vulnerabilidad esperada CVE-2022-0778. La API cambió o la consulta PURL no está funcionando como se esperaba."
+        );
+        Err(1)
+    }
 }
 
 fn format_timestamp(epoch: i64) -> String {

@@ -1,7 +1,13 @@
 use crate::core::{
-    model::{scan::InventoryScan, scan_history::ScanHistory},
+    model::{
+        installed_software::InstalledSoftware, scan::InventoryScan, scan_history::ScanHistory,
+    },
     ports::{scan_history::ScanHistoryStore, software_discovery::SoftwareDiscovery},
 };
+
+pub fn discover(provider: &impl SoftwareDiscovery) -> Result<Vec<InstalledSoftware>, String> {
+    provider.discover()
+}
 
 pub fn scan(
     provider: &impl SoftwareDiscovery,

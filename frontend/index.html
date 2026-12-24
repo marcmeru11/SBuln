@@ -1,3 +1,72 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SBuln · Inventario</title><link rel="stylesheet" href="styles.css"><script type="module" src="app.js"></script></head>
-<body><aside><b class="logo">S</b><strong>SBuln</strong><span class="nav">▦ &nbsp; Inventario</span><small>● Local · solo lectura</small></aside><main><header>SBuln <span>/</span> Inventario <label>◆ Linux · Debian</label></header><section><p>DESCUBRIMIENTO DEL SISTEMA</p><h1>Inventario</h1><div class="sub">Software detectado en este equipo.</div><button id="refresh">↻ Actualizar lista</button></section><div class="cards"><article><small>PAQUETES INSTALADOS</small><h2 id="total">—</h2><small>● Gestor dpkg</small></article><article><small>CAMBIOS DESDE EL ESCANEO ANTERIOR</small><h2 id="changes">—</h2><small id="change-detail">Historial local</small></article><article><small>ESTADO DEL ESCANEO</small><h2 id="state">Cargando</h2><small id="time">Consultando paquetes locales</small></article></div><div class="panel"><h3>Paquetes <span id="count">Cargando inventario…</span></h3><input id="search" type="search" placeholder="Buscar por nombre o versión…"><table><thead><tr><th></th><th>Nombre</th><th>Versión</th><th>Origen</th><th>Identificador</th></tr></thead><tbody id="rows"></tbody></table><p class="foot" id="empty"></p></div><div class="panel history"><h3>Historial de escaneos <span>Últimos 30</span></h3><table><thead><tr><th>ID</th><th>Fecha (UTC)</th><th>Paquetes</th><th>Nuevos</th><th>Cambios</th><th>Quitados</th></tr></thead><tbody id="history-rows"></tbody></table><p class="foot" id="history-empty"></p></div><footer>SBuln 0.2.0 <span>Detecta · Comprende · Corrige</span></footer></main></body></html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>SBuln · Inventario</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <aside>
+      <b class="logo">S</b><strong>SBuln</strong>
+      <button id="nav-inventory" class="nav active" type="button">▦ &nbsp; Inventario</button>
+      <button id="nav-vulnerabilities" class="nav" type="button">⚠ &nbsp; Vulnerabilidades</button>
+      <small>● Local · solo lectura</small>
+    </aside>
+    <main>
+      <header>SBuln <span>/</span> <label id="breadcrumb-current">Inventario</label><label>◆ Linux · Debian</label></header>
+
+      <div id="inventory-page" class="page">
+        <section>
+          <p>DESCUBRIMIENTO DEL SISTEMA</p><h1>Inventario</h1>
+          <div class="sub">Software detectado en este equipo.</div>
+          <button id="refresh">↻ Actualizar lista</button>
+        </section>
+        <div class="cards">
+          <article><small>PAQUETES INSTALADOS</small><h2 id="total">—</h2><small>● Gestor dpkg</small></article>
+          <article><small>CAMBIOS DESDE EL ESCANEO ANTERIOR</small><h2 id="changes">—</h2><small id="change-detail">Historial local</small></article>
+          <article><small>ESTADO DEL ESCANEO</small><h2 id="state">Cargando</h2><small id="time">Consultando paquetes locales</small></article>
+        </div>
+        <div class="panel">
+          <h3>Paquetes <span id="count">Cargando inventario…</span></h3>
+          <input id="search" type="search" placeholder="Buscar por nombre o versión…">
+          <table class="packages-table"><thead><tr><th>Nombre</th><th>Versión</th><th>Origen</th><th>Identificador</th></tr></thead><tbody id="rows"></tbody></table>
+          <p class="foot" id="empty"></p>
+        </div>
+        <div class="panel history">
+          <h3>Historial de escaneos <span>Últimos 30</span></h3>
+          <table class="history-table"><thead><tr><th>ID</th><th>Fecha (UTC)</th><th>Paquetes</th><th>Nuevos</th><th>Cambios</th><th>Quitados</th></tr></thead><tbody id="history-rows"></tbody></table>
+          <p class="foot" id="history-empty"></p>
+        </div>
+      </div>
+
+      <div id="vulnerabilities-page" class="page" hidden>
+        <section>
+          <p>ANÁLISIS DE SEGURIDAD</p><h1>Vulnerabilidades</h1>
+          <div class="sub">Coincidencias de OSV, ordenadas por severidad, con enriquecimiento NVD y CISA KEV.</div>
+          <button id="analyze">Analizar vulnerabilidades</button>
+        </section>
+        <div class="panel analysis">
+          <div class="analysis-status">
+            <h3 id="analysis-state" aria-live="polite">Aún no analizado<span id="analysis-spinner" class="spinner" role="status" aria-label="Analizando" hidden></span></h3>
+            <div id="sources" class="sources"></div>
+          </div>
+          <div class="findings-toolbar">
+            <input id="vulnerability-search" type="search" placeholder="Buscar paquete, CVE o aviso…" aria-label="Buscar vulnerabilidades">
+            <span id="findings-count" class="foot"></span>
+          </div>
+          <table class="findings-table"><thead><tr><th>Paquete</th><th>Vulnerabilidad</th><th>Severidad</th><th>CVSS</th><th>Explotada</th><th>Referencia</th></tr></thead><tbody id="finding-rows"></tbody></table>
+          <p class="foot" id="finding-empty">Ejecuta un análisis para consultar OSV, NVD y CISA KEV.</p>
+          <div class="pagination">
+            <button id="findings-prev" type="button">← Anterior</button>
+            <span id="findings-page-label" aria-live="polite">Página —</span>
+            <button id="findings-next" type="button">Siguiente →</button>
+          </div>
+        </div>
+      </div>
+
+      <footer>SBuln 0.2.0 <span>Detecta · Comprende · Corrige</span></footer>
+    </main>
+  </body>
+</html>

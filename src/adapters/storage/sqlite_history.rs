@@ -2,7 +2,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -11,21 +11,36 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zeroize::Zeroizing;
 
 use crate::core::{
-    model::{installed_software::InstalledSoftware, scan::ScanSummary, scan_history::ScanHistory},
-    ports::scan_history::ScanHistoryStore,
+    model::{
+        installed_software::InstalledSoftware,
+        scan::ScanSummary,
+        scan_history::ScanHistory,
+        vulnerability::{VulnerabilityFinding, VulnerabilityFindingsPage, VulnerabilityReport},
+    },
+    ports::{scan_history::ScanHistoryStore, vulnerability_cache::VulnerabilityCache},
 };
 
 pub struct SqliteHistoryStore {
-    connection: Mutex<Connection>,
+    connection: Arc<Mutex<Connection>>,
+}
+
+impl Clone for SqliteHistoryStore {
+    fn clone(&self) -> Self {
+        Self {
+            connection: Arc::clone(&self.connection),
+        }
+    }
 }
 
 impl SqliteHistoryStore {
     pub fn open_default() -> Result<Self, String> {
+        crate::diagnostics::info("Almacenamiento: resolviendo carpeta de datos");
         let path = database_path()?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|error| format!("No se pudo crear la carpeta de datos: {error}"))?;
         }
+        crate::diagnostics::info("Almacenamiento: carpeta de datos disponible");
         let backup_path = path.with_extension("sqlite3.plaintext-backup");
         if !path.exists() && backup_path.exists() {
             fs::rename(&backup_path, &path).map_err(|error| {
@@ -35,10 +50,12 @@ impl SqliteHistoryStore {
             })?;
         }
 
+        crate::diagnostics::info("Almacenamiento: conectando con Secret Service");
         let entry =
             Entry::new("com.sbuln.desktop", "inventory-database-key-v1").map_err(|error| {
                 format!("No se pudo acceder al almacén de secretos del sistema: {error}")
             })?;
+        crate::diagnostics::info("Almacenamiento: consultando clave de cifrado");
         let key = match entry.get_password() {
             Ok(key) => Zeroizing::new(key),
             Err(KeyringError::NoEntry) => {
@@ -61,6 +78,7 @@ impl SqliteHistoryStore {
             }
         };
 
+        crate::diagnostics::info("Almacenamiento: abriendo base SQLCipher");
         let connection = if path.exists() {
             match open_encrypted(&path, key.as_str()) {
                 Ok(connection) => {
@@ -71,6 +89,9 @@ impl SqliteHistoryStore {
                 }
                 Err(encrypted_error) => {
                     if is_plaintext_database(&path) {
+                        crate::diagnostics::info(
+                            "Almacenamiento: migrando base SQLite a SQLCipher",
+                        );
                         migrate_plaintext_database(&path, key.as_str())?;
                         open_encrypted(&path, key.as_str()).map_err(|error| {
                             format!("La migración de SBuln terminó, pero la base cifrada no abre: {error}")
@@ -85,6 +106,7 @@ impl SqliteHistoryStore {
         } else {
             open_encrypted(&path, key.as_str()).map_err(db_error)?
         };
+        crate::diagnostics::info("Almacenamiento: base abierta; preparando esquema SQLite");
         connection
             .execute_batch(
                 "PRAGMA foreign_keys = ON;
@@ -107,12 +129,299 @@ impl SqliteHistoryStore {
                package_url TEXT,
                PRIMARY KEY(scan_id, software_id)
              );
+             CREATE TABLE IF NOT EXISTS analysis_reports (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               scanned_at INTEGER NOT NULL,
+               report_json TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS analysis_findings (
+               report_id INTEGER NOT NULL REFERENCES analysis_reports(id) ON DELETE CASCADE,
+               ordinal INTEGER NOT NULL,
+               package_id TEXT NOT NULL,
+               vulnerability_id TEXT NOT NULL,
+               aliases_json TEXT NOT NULL,
+               summary TEXT NOT NULL,
+               severity TEXT,
+               severity_rank INTEGER NOT NULL,
+               cvss_score REAL,
+               reference TEXT,
+               source TEXT NOT NULL,
+               known_exploited INTEGER NOT NULL,
+               kev_date_added TEXT,
+               PRIMARY KEY(report_id, ordinal)
+             );
              CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC);",
             )
             .map_err(db_error)?;
+        crate::diagnostics::info("Almacenamiento: esquema listo; comprobando índice de severidad");
+        let mut column_statement = connection
+            .prepare("PRAGMA table_info(analysis_findings)")
+            .map_err(db_error)?;
+        let mut columns = column_statement
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(db_error)?;
+        let mut has_severity_rank = false;
+        for column in &mut columns {
+            if column.map_err(db_error)? == "severity_rank" {
+                has_severity_rank = true;
+            }
+        }
+        drop(columns);
+        drop(column_statement);
+        if !has_severity_rank {
+            connection
+                .execute_batch(
+                    "ALTER TABLE analysis_findings
+                       ADD COLUMN severity_rank INTEGER NOT NULL DEFAULT 5;
+                     UPDATE analysis_findings SET severity_rank = CASE UPPER(COALESCE(severity, ''))
+                       WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2
+                       WHEN 'LOW' THEN 3 WHEN 'NONE' THEN 4 ELSE 5 END;",
+                )
+                .map_err(db_error)?;
+        }
+        connection
+            .execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_analysis_findings_page_v2
+                   ON analysis_findings(report_id, severity_rank, cvss_score DESC,
+                     known_exploited DESC, package_id, vulnerability_id);",
+            )
+            .map_err(db_error)?;
+        crate::diagnostics::info("Almacenamiento: inicialización terminada");
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: Arc::new(Mutex::new(connection)),
         })
+    }
+}
+
+impl VulnerabilityCache for SqliteHistoryStore {
+    fn save(&self, report: &VulnerabilityReport) -> Result<(), String> {
+        let metadata = VulnerabilityReport {
+            scanned_at: report.scanned_at,
+            findings: Vec::new(),
+            total_findings: report.total_findings.max(report.findings.len()),
+            sources: report.sources.clone(),
+        };
+        let json = serde_json::to_string(&metadata)
+            .map_err(|error| format!("No se pudo serializar el análisis: {error}"))?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        transaction
+            .execute(
+                "INSERT INTO analysis_reports (scanned_at, report_json) VALUES (?1, ?2)",
+                params![metadata.scanned_at, json],
+            )
+            .map_err(db_error)?;
+        let report_id = transaction.last_insert_rowid();
+        crate::diagnostics::info(format!(
+            "Caché: guardando {} hallazgos en SQLite",
+            report.findings.len()
+        ));
+        insert_findings(&transaction, report_id, &report.findings)?;
+        transaction
+            .execute(
+                "DELETE FROM analysis_reports WHERE id NOT IN (
+                   SELECT id FROM analysis_reports ORDER BY id DESC LIMIT 3
+                 )",
+                [],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)?;
+        crate::diagnostics::info("Caché: informe y páginas guardados correctamente");
+        Ok(())
+    }
+
+    fn latest_findings_page(
+        &self,
+        requested_page: usize,
+        query: &str,
+    ) -> Result<Option<VulnerabilityFindingsPage>, String> {
+        const PAGE_SIZE: usize = 50;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let latest: Option<(i64, String)> = connection
+            .query_row(
+                "SELECT id, report_json FROM analysis_reports ORDER BY id DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some((report_id, json)) = latest else {
+            return Ok(None);
+        };
+        let mut metadata: VulnerabilityReport = serde_json::from_str(&json)
+            .map_err(|error| format!("El análisis guardado no se puede leer: {error}"))?;
+        metadata.total_findings = metadata.total_findings.max(metadata.findings.len());
+
+        let stored_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM analysis_findings WHERE report_id = ?1",
+                [report_id],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if stored_count == 0 && !metadata.findings.is_empty() {
+            // One-time upgrade for reports saved before findings were normalized.
+            crate::diagnostics::info(format!(
+                "Caché: migrando {} hallazgos antiguos a páginas SQLite",
+                metadata.findings.len()
+            ));
+            let transaction = connection.transaction().map_err(db_error)?;
+            insert_findings(&transaction, report_id, &metadata.findings)?;
+            let available = metadata.findings.len();
+            if available < metadata.total_findings {
+                metadata.total_findings = available;
+                metadata.sources.push(crate::core::model::vulnerability::SourceStatus {
+                    source: "Caché".into(),
+                    ok: false,
+                    message: format!(
+                        "Este informe histórico solo conservaba {available} hallazgos. Ejecuta de nuevo el análisis para paginar el conjunto completo."
+                    ),
+                });
+            }
+            metadata.findings.clear();
+            let compact_json = serde_json::to_string(&metadata)
+                .map_err(|error| format!("No se pudo actualizar el informe guardado: {error}"))?;
+            transaction
+                .execute(
+                    "UPDATE analysis_reports SET report_json = ?1 WHERE id = ?2",
+                    params![compact_json, report_id],
+                )
+                .map_err(db_error)?;
+            transaction.commit().map_err(db_error)?;
+            crate::diagnostics::info("Caché: migración a paginación finalizada");
+        }
+
+        let page = requested_page.max(1);
+        let offset = page.saturating_sub(1).saturating_mul(PAGE_SIZE);
+        let trimmed_query = query.trim();
+        let pattern = format!("%{trimmed_query}%");
+        let matching_findings: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM analysis_findings
+                 WHERE report_id = ?1 AND (?2 = '' OR
+                   package_id LIKE ?3 COLLATE NOCASE OR
+                   vulnerability_id LIKE ?3 COLLATE NOCASE OR
+                   aliases_json LIKE ?3 COLLATE NOCASE)",
+                params![report_id, trimmed_query, pattern],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        let mut statement = connection
+            .prepare(
+                "SELECT package_id, vulnerability_id, aliases_json, summary, severity,
+                        cvss_score, reference, source, known_exploited, kev_date_added
+                 FROM analysis_findings
+                 WHERE report_id = ?1 AND (?2 = '' OR
+                   package_id LIKE ?3 COLLATE NOCASE OR
+                   vulnerability_id LIKE ?3 COLLATE NOCASE OR
+                   aliases_json LIKE ?3 COLLATE NOCASE)
+                 ORDER BY severity_rank, cvss_score DESC, known_exploited DESC,
+                          package_id, vulnerability_id
+                 LIMIT ?4 OFFSET ?5",
+            )
+            .map_err(db_error)?;
+        let findings = statement
+            .query_map(
+                params![
+                    report_id,
+                    trimmed_query,
+                    pattern,
+                    PAGE_SIZE as i64,
+                    offset as i64
+                ],
+                |row| {
+                    let aliases_json: String = row.get(2)?;
+                    let aliases = serde_json::from_str(&aliases_json).unwrap_or_default();
+                    Ok(VulnerabilityFinding {
+                        package_id: row.get(0)?,
+                        vulnerability_id: row.get(1)?,
+                        aliases,
+                        summary: row.get(3)?,
+                        severity: row.get(4)?,
+                        cvss_score: row.get(5)?,
+                        reference: row.get(6)?,
+                        source: row.get(7)?,
+                        known_exploited: row.get::<_, i64>(8)? != 0,
+                        kev_date_added: row.get(9)?,
+                    })
+                },
+            )
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+
+        crate::diagnostics::info(format!(
+            "Caché: página {page} cargada ({} de {} coincidencias; filtro con {} resultados)",
+            findings.len(),
+            metadata.total_findings.max(stored_count as usize),
+            matching_findings
+        ));
+        Ok(Some(VulnerabilityFindingsPage {
+            scanned_at: metadata.scanned_at,
+            total_findings: metadata.total_findings.max(stored_count as usize),
+            matching_findings: matching_findings as usize,
+            page,
+            page_size: PAGE_SIZE,
+            sources: metadata.sources,
+            findings,
+        }))
+    }
+}
+
+fn insert_findings(
+    connection: &Connection,
+    report_id: i64,
+    findings: &[VulnerabilityFinding],
+) -> Result<(), String> {
+    let mut statement = connection
+        .prepare_cached(
+            "INSERT INTO analysis_findings (
+               report_id, ordinal, package_id, vulnerability_id, aliases_json, summary,
+               severity, severity_rank, cvss_score, reference, source, known_exploited, kev_date_added
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        )
+        .map_err(db_error)?;
+    for (ordinal, finding) in findings.iter().enumerate() {
+        let aliases = serde_json::to_string(&finding.aliases)
+            .map_err(|error| format!("No se pudieron guardar alias CVE: {error}"))?;
+        statement
+            .execute(params![
+                report_id,
+                ordinal as i64,
+                finding.package_id,
+                finding.vulnerability_id,
+                aliases,
+                finding.summary,
+                finding.severity,
+                severity_rank(finding.severity.as_deref()),
+                finding.cvss_score,
+                finding.reference,
+                finding.source,
+                finding.known_exploited,
+                finding.kev_date_added,
+            ])
+            .map_err(db_error)?;
+        if ordinal > 0 && ordinal % 100_000 == 0 {
+            crate::diagnostics::info(format!("Caché: guardados {ordinal} hallazgos"));
+        }
+    }
+    Ok(())
+}
+
+fn severity_rank(severity: Option<&str>) -> i64 {
+    match severity.unwrap_or_default().to_ascii_uppercase().as_str() {
+        "CRITICAL" => 0,
+        "HIGH" => 1,
+        "MEDIUM" => 2,
+        "LOW" => 3,
+        "NONE" => 4,
+        _ => 5,
     }
 }
 
