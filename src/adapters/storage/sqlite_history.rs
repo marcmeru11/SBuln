@@ -15,7 +15,9 @@ use crate::core::{
         installed_software::InstalledSoftware,
         scan::ScanSummary,
         scan_history::ScanHistory,
-        vulnerability::{VulnerabilityFinding, VulnerabilityFindingsPage, VulnerabilityReport},
+        vulnerability::{
+            SeverityCounts, VulnerabilityFinding, VulnerabilityFindingsPage, VulnerabilityReport,
+        },
     },
     ports::{scan_history::ScanHistoryStore, vulnerability_cache::VulnerabilityCache},
 };
@@ -237,6 +239,8 @@ impl VulnerabilityCache for SqliteHistoryStore {
         &self,
         requested_page: usize,
         query: &str,
+        severity: &str,
+        exploited: &str,
     ) -> Result<Option<VulnerabilityFindingsPage>, String> {
         const PAGE_SIZE: usize = 50;
         let mut connection = self
@@ -307,8 +311,10 @@ impl VulnerabilityCache for SqliteHistoryStore {
                  WHERE report_id = ?1 AND (?2 = '' OR
                    package_id LIKE ?3 COLLATE NOCASE OR
                    vulnerability_id LIKE ?3 COLLATE NOCASE OR
-                   aliases_json LIKE ?3 COLLATE NOCASE)",
-                params![report_id, trimmed_query, pattern],
+                   aliases_json LIKE ?3 COLLATE NOCASE)
+                   AND (?4 = '' OR severity_rank = CASE ?4 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'unknown' THEN 5 ELSE 99 END)
+                   AND (?5 = '' OR (?5 = 'exploited' AND known_exploited = 1) OR (?5 = 'not-exploited' AND known_exploited = 0))",
+                params![report_id, trimmed_query, pattern, severity, exploited],
                 |row| row.get(0),
             )
             .map_err(db_error)?;
@@ -321,9 +327,11 @@ impl VulnerabilityCache for SqliteHistoryStore {
                    package_id LIKE ?3 COLLATE NOCASE OR
                    vulnerability_id LIKE ?3 COLLATE NOCASE OR
                    aliases_json LIKE ?3 COLLATE NOCASE)
+                   AND (?4 = '' OR severity_rank = CASE ?4 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'unknown' THEN 5 ELSE 99 END)
+                   AND (?5 = '' OR (?5 = 'exploited' AND known_exploited = 1) OR (?5 = 'not-exploited' AND known_exploited = 0))
                  ORDER BY severity_rank, cvss_score DESC, known_exploited DESC,
                           package_id, vulnerability_id
-                 LIMIT ?4 OFFSET ?5",
+                 LIMIT ?6 OFFSET ?7",
             )
             .map_err(db_error)?;
         let findings = statement
@@ -332,6 +340,8 @@ impl VulnerabilityCache for SqliteHistoryStore {
                     report_id,
                     trimmed_query,
                     pattern,
+                    severity,
+                    exploited,
                     PAGE_SIZE as i64,
                     offset as i64
                 ],
@@ -356,6 +366,12 @@ impl VulnerabilityCache for SqliteHistoryStore {
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
 
+        let severity_counts = connection.query_row(
+            "SELECT SUM(severity_rank=0), SUM(severity_rank=1), SUM(severity_rank=2), SUM(severity_rank=3), SUM(severity_rank>=4), SUM(known_exploited=1) FROM analysis_findings WHERE report_id=?1",
+            [report_id],
+            |row| Ok(SeverityCounts { critical: row.get::<_, Option<i64>>(0)?.unwrap_or(0) as usize, high: row.get::<_, Option<i64>>(1)?.unwrap_or(0) as usize, medium: row.get::<_, Option<i64>>(2)?.unwrap_or(0) as usize, low: row.get::<_, Option<i64>>(3)?.unwrap_or(0) as usize, unknown: row.get::<_, Option<i64>>(4)?.unwrap_or(0) as usize, exploited: row.get::<_, Option<i64>>(5)?.unwrap_or(0) as usize }),
+        ).map_err(db_error)?;
+
         crate::diagnostics::info(format!(
             "Caché: página {page} cargada ({} de {} coincidencias; filtro con {} resultados)",
             findings.len(),
@@ -369,6 +385,7 @@ impl VulnerabilityCache for SqliteHistoryStore {
             page,
             page_size: PAGE_SIZE,
             sources: metadata.sources,
+            severity_counts,
             findings,
         }))
     }

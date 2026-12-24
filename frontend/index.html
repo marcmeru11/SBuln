@@ -1,72 +1,78 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>SBuln · Inventario</title>
+    <meta name="color-scheme" content="light dark">
+    <title>SBuln</title>
     <link rel="stylesheet" href="styles.css">
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <aside>
-      <b class="logo">S</b><strong>SBuln</strong>
-      <button id="nav-inventory" class="nav active" type="button">▦ &nbsp; Inventario</button>
-      <button id="nav-vulnerabilities" class="nav" type="button">⚠ &nbsp; Vulnerabilidades</button>
-      <small>● Local · solo lectura</small>
-    </aside>
-    <main>
-      <header>SBuln <span>/</span> <label id="breadcrumb-current">Inventario</label><label>◆ Linux · Debian</label></header>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand"><span class="brand-mark">S</span><span>SBuln</span></div>
+        <nav aria-label="Secciones">
+          <button id="nav-inventory" class="nav-link active" type="button"><span aria-hidden="true">▦</span><span data-i18n="inventory">Inventario</span></button>
+          <button id="nav-vulnerabilities" class="nav-link" type="button"><span aria-hidden="true">◈</span><span data-i18n="vulnerabilities">Vulnerabilidades</span></button>
+          <button id="nav-settings" class="nav-link" type="button"><span aria-hidden="true">⚙</span><span data-i18n="settings">Ajustes</span></button>
+        </nav>
+        <div class="sidebar-foot"><span class="status-dot"></span><span data-i18n="localReadOnly">Local · solo lectura</span></div>
+      </aside>
 
-      <div id="inventory-page" class="page">
-        <section>
-          <p>DESCUBRIMIENTO DEL SISTEMA</p><h1>Inventario</h1>
-          <div class="sub">Software detectado en este equipo.</div>
-          <button id="refresh">↻ Actualizar lista</button>
+      <main class="main-area">
+        <header class="topbar">
+          <div class="crumb"><span>SBuln</span><span class="slash">/</span><strong id="breadcrumb">Inventario</strong></div>
+          <div class="top-actions"><span class="system-pill"><span class="status-dot"></span>Linux · dpkg</span></div>
+        </header>
+
+        <section id="inventory-page" class="page">
+          <div class="page-heading">
+            <div><p class="eyebrow" data-i18n="inventoryEyebrow">SISTEMA</p><h1 data-i18n="inventory">Inventario</h1><p class="subtitle" data-i18n="inventorySubtitle">Software instalado en este equipo.</p></div>
+            <button id="refresh" class="button primary" type="button"><span aria-hidden="true">↻</span><span data-i18n="refresh">Actualizar</span></button>
+          </div>
+          <div class="overview-row">
+            <div class="metric"><span class="metric-label" data-i18n="installedPackages">PAQUETES INSTALADOS</span><strong id="total">—</strong><span class="metric-note">dpkg</span></div>
+            <div class="metric"><span class="metric-label" data-i18n="scanState">ESTADO</span><strong id="state">Cargando</strong><span id="time" class="metric-note">Consultando paquetes</span></div>
+          </div>
+          <section class="surface inventory-surface">
+            <div class="section-heading"><div><h2 data-i18n="packages">Paquetes</h2><p id="count" class="muted">—</p></div><input id="search" type="search" data-i18n-placeholder="searchPackages" placeholder="Buscar paquetes…"></div>
+            <div class="table-wrap"><table class="package-table"><thead><tr><th data-i18n="name">Nombre</th><th data-i18n="version">Versión</th><th data-i18n="identifier">Identificador</th></tr></thead><tbody id="rows"></tbody></table></div>
+            <p id="empty" class="empty-message" aria-live="polite"></p>
+          </section>
+          <details id="history-panel" class="surface history-surface"><summary><span data-i18n="scanHistory">Historial de escaneos</span><span id="history-count" class="muted">Últimos 30</span></summary><div class="table-wrap"><table><thead><tr><th>ID</th><th data-i18n="dateUtc">Fecha (UTC)</th><th data-i18n="packages">Paquetes</th><th data-i18n="added">Nuevos</th><th data-i18n="changed">Cambios</th><th data-i18n="removed">Quitados</th></tr></thead><tbody id="history-rows"></tbody></table></div><p id="history-empty" class="empty-message"></p></details>
         </section>
-        <div class="cards">
-          <article><small>PAQUETES INSTALADOS</small><h2 id="total">—</h2><small>● Gestor dpkg</small></article>
-          <article><small>CAMBIOS DESDE EL ESCANEO ANTERIOR</small><h2 id="changes">—</h2><small id="change-detail">Historial local</small></article>
-          <article><small>ESTADO DEL ESCANEO</small><h2 id="state">Cargando</h2><small id="time">Consultando paquetes locales</small></article>
-        </div>
-        <div class="panel">
-          <h3>Paquetes <span id="count">Cargando inventario…</span></h3>
-          <input id="search" type="search" placeholder="Buscar por nombre o versión…">
-          <table class="packages-table"><thead><tr><th>Nombre</th><th>Versión</th><th>Origen</th><th>Identificador</th></tr></thead><tbody id="rows"></tbody></table>
-          <p class="foot" id="empty"></p>
-        </div>
-        <div class="panel history">
-          <h3>Historial de escaneos <span>Últimos 30</span></h3>
-          <table class="history-table"><thead><tr><th>ID</th><th>Fecha (UTC)</th><th>Paquetes</th><th>Nuevos</th><th>Cambios</th><th>Quitados</th></tr></thead><tbody id="history-rows"></tbody></table>
-          <p class="foot" id="history-empty"></p>
-        </div>
-      </div>
 
-      <div id="vulnerabilities-page" class="page" hidden>
-        <section>
-          <p>ANÁLISIS DE SEGURIDAD</p><h1>Vulnerabilidades</h1>
-          <div class="sub">Coincidencias de OSV, ordenadas por severidad, con enriquecimiento NVD y CISA KEV.</div>
-          <button id="analyze">Analizar vulnerabilidades</button>
+        <section id="vulnerabilities-page" class="page" hidden>
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="securityEyebrow">SEGURIDAD</p><h1 data-i18n="vulnerabilities">Vulnerabilidades</h1><p class="subtitle" data-i18n="vulnerabilitySubtitle">Hallazgos agrupados por paquete.</p></div><button id="analyze" class="button primary" type="button" data-i18n="analyze">Analizar</button></div>
+          <section class="surface analysis-surface">
+            <div class="analysis-overview">
+              <div><p class="section-kicker">RESUMEN DEL ANÁLISIS</p><p id="analysis-state" class="muted" aria-live="polite">Aún no analizado</p></div>
+              <div class="source-list" id="sources"></div>
+            </div>
+            <div class="dashboard-metrics" aria-label="Resumen de vulnerabilidades">
+              <article class="metric-critical"><small>CRÍTICAS</small><strong id="metric-critical">—</strong><span>Prioridad inmediata</span></article><article class="metric-high"><small>ALTAS</small><strong id="metric-high">—</strong><span>Requieren atención</span></article><article class="metric-medium"><small>MEDIAS</small><strong id="metric-medium">—</strong><span>Revisar en contexto</span></article><article class="metric-low"><small>BAJAS</small><strong id="metric-low">—</strong><span>Impacto limitado</span></article><article class="metric-exploited"><small>EXPLOTADAS</small><strong id="metric-exploited">—</strong><span>Activas en KEV</span></article>
+            </div>
+            <div class="findings-toolbar">
+              <div class="findings-title"><h2>Hallazgos</h2><p id="findings-count" class="muted results-count"></p></div>
+              <input id="vulnerability-search" type="search" data-i18n-placeholder="searchFindings" placeholder="Buscar paquete o CVE…">
+              <div class="finding-filters"><label>Severidad<select id="severity-filter"><option value="">Todas</option><option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Media</option><option value="low">Baja</option><option value="unknown">Sin severidad</option></select></label><label>Explotación<select id="exploited-filter"><option value="">Todas</option><option value="exploited">Explotadas</option><option value="not-exploited">No explotadas</option></select></label></div>
+            </div>
+            <p id="analysis-freshness" class="analysis-freshness muted"></p>
+            <div id="finding-groups" class="finding-groups"></div>
+            <p id="finding-empty" class="empty-message" aria-live="polite"></p>
+            <div class="pagination"><button id="findings-prev" class="button secondary" type="button">←</button><span id="findings-page-label">—</span><button id="findings-next" class="button secondary" type="button">→</button></div>
+          </section>
         </section>
-        <div class="panel analysis">
-          <div class="analysis-status">
-            <h3 id="analysis-state" aria-live="polite">Aún no analizado<span id="analysis-spinner" class="spinner" role="status" aria-label="Analizando" hidden></span></h3>
-            <div id="sources" class="sources"></div>
-          </div>
-          <div class="findings-toolbar">
-            <input id="vulnerability-search" type="search" placeholder="Buscar paquete, CVE o aviso…" aria-label="Buscar vulnerabilidades">
-            <span id="findings-count" class="foot"></span>
-          </div>
-          <table class="findings-table"><thead><tr><th>Paquete</th><th>Vulnerabilidad</th><th>Severidad</th><th>CVSS</th><th>Explotada</th><th>Referencia</th></tr></thead><tbody id="finding-rows"></tbody></table>
-          <p class="foot" id="finding-empty">Ejecuta un análisis para consultar OSV, NVD y CISA KEV.</p>
-          <div class="pagination">
-            <button id="findings-prev" type="button">← Anterior</button>
-            <span id="findings-page-label" aria-live="polite">Página —</span>
-            <button id="findings-next" type="button">Siguiente →</button>
-          </div>
-        </div>
-      </div>
-
-      <footer>SBuln 0.2.0 <span>Detecta · Comprende · Corrige</span></footer>
-    </main>
+        <section id="settings-page" class="page" hidden>
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="preferences">PREFERENCIAS</p><h1 data-i18n="settings">Ajustes</h1><p class="subtitle" data-i18n="settingsSubtitle">Personaliza la apariencia y el idioma.</p></div></div>
+          <section class="surface settings-page-card">
+            <label><span><strong data-i18n="appearance">Apariencia</strong><small data-i18n="appearanceHint">Elige el tema de la aplicación.</small></span><select id="theme-select"><option value="light" data-i18n="light">Claro</option><option value="dark" data-i18n="dark">Oscuro</option></select></label>
+            <label><span><strong data-i18n="languageLabel">Idioma</strong><small data-i18n="languageHint">Elige el idioma de la aplicación.</small></span><select id="language-select"><option value="es">Español</option><option value="en">English</option></select></label>
+          </section>
+        </section>
+        <footer><span>SBuln 0.2.0</span><span data-i18n="footer">Inventario local</span></footer>
+      </main>
+    </div>
   </body>
 </html>

@@ -78,7 +78,7 @@ async fn analyze_vulnerabilities(
             ));
             use crate::core::ports::vulnerability_cache::VulnerabilityCache;
             cache
-                .latest_findings_page(1, "")?
+                .latest_findings_page(1, "", "", "")?
                 .ok_or_else(|| "No se encontró el informe recién guardado".to_string())
         })();
         match &result {
@@ -102,14 +102,34 @@ async fn get_vulnerability_findings_page(
     storage: State<'_, StorageState>,
     page: usize,
     query: String,
+    severity: String,
+    exploited: String,
 ) -> Result<Option<VulnerabilityFindingsPage>, String> {
     let cache = storage_ready(&storage).await?;
     tauri::async_runtime::spawn_blocking(move || {
         use crate::core::ports::vulnerability_cache::VulnerabilityCache;
-        cache.latest_findings_page(page, &query)
+        cache.latest_findings_page(page, &query, &severity, &exploited)
     })
     .await
     .map_err(|error| format!("Falló la consulta de página: {error}"))?
+}
+
+#[tauri::command]
+fn open_osv_vulnerability(vulnerability_id: String) -> Result<(), String> {
+    if vulnerability_id.is_empty()
+        || vulnerability_id.len() > 200
+        || !vulnerability_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return Err("Identificador de vulnerabilidad no válido".into());
+    }
+    let url = format!("https://osv.dev/vulnerability/{vulnerability_id}");
+    std::process::Command::new("xdg-open")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("No se pudo abrir OSV en el navegador: {error}"))
 }
 
 pub fn run() {
@@ -139,7 +159,8 @@ pub fn run() {
             get_software,
             get_scan_history,
             analyze_vulnerabilities,
-            get_vulnerability_findings_page
+            get_vulnerability_findings_page,
+            open_osv_vulnerability
         ])
         .run(tauri::generate_context!("tauri.conf.json"))
         .expect("No se pudo iniciar SBuln");

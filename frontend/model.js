@@ -1,3 +1,7 @@
+const saved = key => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+
 export const model = {
   packages: [],
   scans: [],
@@ -5,6 +9,8 @@ export const model = {
   report: null,
   query: '',
   vulnerabilityQuery: '',
+  vulnerabilitySeverity: '',
+  vulnerabilityExploited: '',
   vulnerabilityPage: 1,
   vulnerabilityLoading: false,
   loading: false,
@@ -14,10 +20,16 @@ export const model = {
   error: null,
   analysisError: null,
   activeTab: 'inventory',
-  get visible() {
-    const query = this.query.trim().toLocaleLowerCase();
+  settingsOpen: false,
+  preferences: {
+    theme: saved('sbuln-theme') === 'dark' ? 'dark' : 'light',
+    language: saved('sbuln-language') === 'en' ? 'en' : 'es',
+    historyOpen: false,
+  },
+  get visiblePackages() {
+    const query = this.query.trim().toLocaleLowerCase(this.preferences.language);
     return this.packages
-      .filter(packageInfo => !query || `${packageInfo.name} ${packageInfo.version}`.toLocaleLowerCase().includes(query))
+      .filter(item => !query || `${item.name} ${item.version} ${item.id}`.toLocaleLowerCase(this.preferences.language).includes(query))
       .sort((a, b) => a.name.localeCompare(b.name));
   },
 };
