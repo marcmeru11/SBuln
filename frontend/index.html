@@ -16,6 +16,7 @@
           <button id="nav-inventory" class="nav-link active" type="button"><span aria-hidden="true">▦</span><span data-i18n="inventory">Inventario</span></button>
           <button id="nav-vulnerabilities" class="nav-link" type="button"><span aria-hidden="true">◈</span><span data-i18n="vulnerabilities">Vulnerabilidades</span><span id="vulnerabilities-count" class="nav-count">0</span></button>
           <button id="nav-remediation" class="nav-link" type="button"><span aria-hidden="true">✓</span><span data-i18n="remediation">Remediación</span><span id="remediation-count" class="nav-count">0</span></button>
+          <button id="nav-cleanup" class="nav-link" type="button"><span aria-hidden="true">♲</span><span data-i18n="cleanup">Limpieza</span></button>
           <button id="nav-settings" class="nav-link" type="button"><span aria-hidden="true">⚙</span><span data-i18n="settings">Ajustes</span></button>
         </nav>
         <div class="sidebar-foot"><span class="status-dot"></span><span data-i18n="localReadOnly">Local · acciones aprobadas</span></div>
@@ -39,9 +40,10 @@
           <section class="surface inventory-surface">
             <div class="section-heading"><div><h2 data-i18n="packages">Paquetes</h2><p id="count" class="muted">—</p></div><input id="search" type="search" data-i18n-placeholder="searchPackages" placeholder="Buscar paquetes…"></div>
             <div class="table-wrap"><table class="package-table"><thead><tr><th data-i18n="name">Nombre</th><th data-i18n="version">Versión</th><th data-i18n="identifier">Identificador</th></tr></thead><tbody id="rows"></tbody></table></div>
+            <div class="pagination" id="inventory-pagination"><button id="inventory-prev" class="button secondary" type="button">←</button><span id="inventory-page-label">—</span><button id="inventory-next" class="button secondary" type="button">→</button></div>
             <p id="empty" class="empty-message" aria-live="polite"></p>
           </section>
-          <details id="history-panel" class="surface history-surface"><summary><span data-i18n="scanHistory">Historial de escaneos</span><span id="history-count" class="muted">Últimos 30</span></summary><div class="table-wrap"><table><thead><tr><th>ID</th><th data-i18n="dateUtc">Fecha (UTC)</th><th data-i18n="packages">Paquetes</th><th data-i18n="added">Nuevos</th><th data-i18n="changed">Cambios</th><th data-i18n="removed">Quitados</th></tr></thead><tbody id="history-rows"></tbody></table></div><p id="history-empty" class="empty-message"></p></details>
+          <details id="history-panel" class="surface history-surface"><summary><span data-i18n="scanHistory">Historial de escaneos</span><span id="history-count" class="muted">Últimos 30</span></summary><div class="table-wrap"><table><thead><tr><th>ID</th><th data-i18n="dateUtc">Fecha (UTC)</th><th data-i18n="packages">Paquetes</th><th data-i18n="added">Nuevos</th><th data-i18n="changed">Cambios</th><th data-i18n="removed">Quitados</th></tr></thead><tbody id="history-rows"></tbody></table></div><div class="pagination"><button id="history-prev" class="button secondary" type="button">←</button><span id="history-page-label">—</span><button id="history-next" class="button secondary" type="button">→</button></div><p id="history-empty" class="empty-message"></p></details>
         </section>
 
         <section id="vulnerabilities-page" class="page" hidden>
@@ -66,11 +68,30 @@
           </section>
         </section>
         <section id="remediation-page" class="page" hidden>
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="remediationEyebrow">RESOLUCIÓN</p><h1 data-i18n="remediation">Remediación</h1><p class="subtitle" data-i18n="remediationSubtitle">Prepara y revisa vulnerabilidades seleccionadas.</p></div><div class="remediation-actions"><button id="resolve-remediation" class="button primary" type="button" data-i18n="resolveSelected">Resolver seleccionados</button><button id="clear-remediation" class="button secondary" type="button" data-i18n="clearQueue">Vaciar lista</button></div></div>
-          <section class="surface remediation-notice"><strong data-i18n="remediationPreviewTitle">Preparación de planes</strong><p data-i18n="remediationPreviewBody">Esta versión organiza hallazgos para su revisión. Aún no confirma versiones corregidas ni ejecuta cambios en el sistema.</p></section>
+          <div class="page-heading remediation-page-heading"><div><p class="eyebrow" data-i18n="remediationEyebrow">RESOLUCIÓN</p><h1 data-i18n="remediation">Remediación</h1><p class="subtitle" data-i18n="remediationSubtitle">Evalúa y actualiza cada paquete una sola vez.</p></div><div class="remediation-actions"><button id="resolve-remediation" class="button primary" type="button" data-i18n="resolveSelected">Actualizar paquetes elegibles</button><button id="clear-remediation" class="button secondary" type="button" data-i18n="clearQueue">Vaciar lista</button></div></div>
+          <section class="surface remediation-overview">
+            <article><span data-i18n="selectedPackages">PAQUETES SELECCIONADOS</span><strong id="remediation-package-total">0</strong><small data-i18n="packagePlansHint">Un plan y una simulación por paquete</small></article>
+            <article><span data-i18n="selectedFindings">CVE EN COLA</span><strong id="remediation-finding-total">0</strong><small data-i18n="packageFindingsHint">Agrupados bajo su paquete instalado</small></article>
+            <article><span data-i18n="readyPackages">ACTUALIZACIONES LISTAS</span><strong id="remediation-ready-total">0</strong><small data-i18n="candidateCoverageHint">Candidata nueva que cubre CVE seleccionados</small></article>
+          </section>
+          <section class="surface remediation-notice"><span class="remediation-notice-icon" aria-hidden="true">✓</span><div><strong data-i18n="remediationPreviewTitle">Actualizaciones por paquete</strong><p data-i18n="remediationPreviewBody">Comprueba una candidata, muestra qué CVE cubre y simula apt antes de pedir autorización.</p></div></section>
+          <section id="remediation-progress" class="surface remediation-progress" aria-live="polite" hidden><span class="remediation-progress-spinner" aria-hidden="true"></span><div><strong id="remediation-progress-title"></strong><p id="remediation-progress-detail"></p></div></section>
+          <section id="remediation-result-notice" class="surface remediation-result-notice" aria-live="polite" hidden></section>
           <section id="remediation-list" class="remediation-list"></section>
+          <div class="pagination" id="remediation-pagination"><button id="remediation-prev" class="button secondary" type="button">←</button><span id="remediation-page-label">—</span><button id="remediation-next" class="button secondary" type="button">→</button></div>
           <p id="remediation-empty" class="empty-message" aria-live="polite"></p>
-          <section class="surface remediation-history"><h2 data-i18n="remediationHistory">Historial reciente</h2><div id="remediation-history-list"></div><p id="remediation-history-empty" class="empty-message" data-i18n="noRemediationHistory">Aún no se han aplicado actualizaciones desde SBuln.</p></section>
+          <section class="surface remediation-history"><h2 data-i18n="remediationHistory">Historial reciente</h2><div id="remediation-history-list"></div><div class="pagination"><button id="remediation-history-prev" class="button secondary" type="button">←</button><span id="remediation-history-page-label">—</span><button id="remediation-history-next" class="button secondary" type="button">→</button></div><p id="remediation-history-empty" class="empty-message" data-i18n="noRemediationHistory">Aún no se han aplicado actualizaciones desde SBuln.</p></section>
+        </section>
+        <section id="cleanup-page" class="page" hidden>
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="cleanupEyebrow">MANTENIMIENTO</p><h1 data-i18n="cleanupTitle">Limpieza de paquetes</h1><p class="subtitle" data-i18n="cleanupBody">Revisa las dependencias automáticas que apt propone retirar.</p></div><button id="evaluate-cleanup" class="button primary" type="button" data-i18n="evaluateCleanup">Revisar paquetes</button></div>
+          <section class="surface cleanup-intro"><span class="cleanup-icon" aria-hidden="true">♲</span><div><strong data-i18n="cleanupSafetyTitle">Revisión antes de retirar</strong><p data-i18n="cleanupSafetyBody">SBuln solo muestra la simulación de apt. No se quitará nada hasta que revises la lista y autorices la operación.</p></div></section>
+          <section class="surface cleanup-panel">
+            <div class="cleanup-panel-heading"><div><p class="eyebrow" data-i18n="cleanupCandidates">CANDIDATOS</p><h2 data-i18n="cleanupResultsTitle">Paquetes propuestos por apt</h2></div><span id="cleanup-count" class="cleanup-count">—</span></div>
+            <div id="cleanup-result" aria-live="polite"></div>
+            <div id="cleanup-package-list" class="cleanup-package-list"></div>
+            <div class="pagination" id="cleanup-pagination"><button id="cleanup-prev" class="button secondary" type="button">←</button><span id="cleanup-page-label">—</span><button id="cleanup-next" class="button secondary" type="button">→</button></div>
+            <div class="cleanup-panel-actions"><button id="apply-cleanup" class="button primary" type="button" data-i18n="applyCleanup" disabled>Retirar paquetes propuestos</button></div>
+          </section>
         </section>
         <section id="settings-page" class="page" hidden>
           <div class="page-heading"><div><p class="eyebrow" data-i18n="preferences">PREFERENCIAS</p><h1 data-i18n="settings">Ajustes</h1><p class="subtitle" data-i18n="settingsSubtitle">Personaliza la apariencia y el idioma.</p></div></div>

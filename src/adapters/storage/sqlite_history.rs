@@ -36,6 +36,135 @@ impl Clone for SqliteHistoryStore {
 }
 
 impl SqliteHistoryStore {
+    pub fn remediation_queue(&self) -> Result<Vec<VulnerabilityFinding>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let mut statement = connection.prepare("SELECT finding_json FROM remediation_queue ORDER BY added_at, package_id, vulnerability_id").map_err(db_error)?;
+        statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(db_error)?
+            .map(|json| {
+                let json = json.map_err(db_error)?;
+                serde_json::from_str(&json).map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, String>>()
+    }
+
+    pub fn add_remediation_finding(
+        &self,
+        package_id: &str,
+        vulnerability_id: &str,
+    ) -> Result<Option<VulnerabilityFinding>, String> {
+        let finding = self
+            .latest_findings_for_package(package_id)?
+            .into_iter()
+            .find(|item| item.vulnerability_id == vulnerability_id);
+        if let Some(finding) = finding {
+            let json = serde_json::to_string(&finding).map_err(|error| error.to_string())?;
+            let connection = self
+                .connection
+                .lock()
+                .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+            connection.execute("INSERT OR IGNORE INTO remediation_queue (package_id, vulnerability_id, finding_json, added_at) VALUES (?1, ?2, ?3, unixepoch())", params![package_id, vulnerability_id, json]).map_err(db_error)?;
+            Ok(Some(finding))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn add_package_remediation_findings(
+        &self,
+        package_id: &str,
+    ) -> Result<Vec<VulnerabilityFinding>, String> {
+        // Read findings for this exact package once, then insert them atomically.
+        // Re-running the same report query once per CVE made bulk adds needlessly
+        // slow and left the UI waiting while the spinner appeared stuck.
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let mut statement = connection.prepare("SELECT package_id, vulnerability_id, aliases_json, summary, severity, cvss_score, reference, source, known_exploited, kev_date_added FROM analysis_findings WHERE report_id=(SELECT id FROM analysis_reports ORDER BY id DESC LIMIT 1) AND package_id=?1 ORDER BY severity_rank, cvss_score DESC, vulnerability_id").map_err(db_error)?;
+        let package_findings = statement
+            .query_map([package_id], |row| {
+                let aliases_json: String = row.get(2)?;
+                Ok(VulnerabilityFinding {
+                    package_id: row.get(0)?,
+                    vulnerability_id: row.get(1)?,
+                    aliases: serde_json::from_str(&aliases_json).unwrap_or_default(),
+                    summary: row.get(3)?,
+                    severity: row.get(4)?,
+                    cvss_score: row.get(5)?,
+                    reference: row.get(6)?,
+                    source: row.get(7)?,
+                    known_exploited: row.get::<_, i64>(8)? != 0,
+                    kev_date_added: row.get(9)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+
+        let transaction = connection.unchecked_transaction().map_err(db_error)?;
+        for finding in &package_findings {
+            let json = serde_json::to_string(finding).map_err(|error| error.to_string())?;
+            transaction.execute(
+                "INSERT OR IGNORE INTO remediation_queue (package_id, vulnerability_id, finding_json, added_at) VALUES (?1, ?2, ?3, unixepoch())",
+                params![package_id, finding.vulnerability_id, json],
+            ).map_err(db_error)?;
+        }
+        transaction.commit().map_err(db_error)?;
+        Ok(package_findings)
+    }
+
+    pub fn import_remediation_findings(
+        &self,
+        findings: &[VulnerabilityFinding],
+    ) -> Result<(), String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let transaction = connection.unchecked_transaction().map_err(db_error)?;
+        for finding in findings {
+            if finding.package_id.is_empty() || finding.vulnerability_id.is_empty() {
+                continue;
+            }
+            let json = serde_json::to_string(finding).map_err(|error| error.to_string())?;
+            transaction.execute(
+                "INSERT OR IGNORE INTO remediation_queue (package_id, vulnerability_id, finding_json, added_at) VALUES (?1, ?2, ?3, unixepoch())",
+                params![finding.package_id, finding.vulnerability_id, json],
+            ).map_err(db_error)?;
+        }
+        transaction.commit().map_err(db_error)
+    }
+
+    pub fn remove_remediation_package(&self, package_id: &str) -> Result<(), String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        connection
+            .execute(
+                "DELETE FROM remediation_queue WHERE package_id=?1",
+                [package_id],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    pub fn clear_remediation_queue(&self) -> Result<(), String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        connection
+            .execute("DELETE FROM remediation_queue", [])
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     pub fn latest_findings_for_package(
         &self,
         package_id: &str,
@@ -240,6 +369,13 @@ impl SqliteHistoryStore {
                success INTEGER NOT NULL,
                output TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS remediation_queue (
+               package_id TEXT NOT NULL,
+               vulnerability_id TEXT NOT NULL,
+               finding_json TEXT NOT NULL,
+               added_at INTEGER NOT NULL,
+               PRIMARY KEY(package_id, vulnerability_id)
+             );
              CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC);",
             )
             .map_err(db_error)?;
@@ -273,7 +409,11 @@ impl SqliteHistoryStore {
             .execute_batch(
                 "CREATE INDEX IF NOT EXISTS idx_analysis_findings_page_v2
                    ON analysis_findings(report_id, severity_rank, cvss_score DESC,
-                     known_exploited DESC, package_id, vulnerability_id);",
+                     known_exploited DESC, package_id, vulnerability_id);
+                 CREATE INDEX IF NOT EXISTS idx_analysis_findings_package_search
+                   ON analysis_findings(report_id, package_id COLLATE NOCASE);
+                 CREATE INDEX IF NOT EXISTS idx_analysis_findings_vulnerability_search
+                   ON analysis_findings(report_id, vulnerability_id COLLATE NOCASE);",
             )
             .map_err(db_error)?;
         crate::diagnostics::info("Almacenamiento: inicialización terminada");
@@ -392,34 +532,44 @@ impl VulnerabilityCache for SqliteHistoryStore {
         let page = requested_page.max(1);
         let offset = page.saturating_sub(1).saturating_mul(PAGE_SIZE);
         let trimmed_query = query.trim();
-        let pattern = format!("%{trimmed_query}%");
+        let package_query = if trimmed_query.to_ascii_lowercase().starts_with("dpkg:") {
+            trimmed_query.to_owned()
+        } else {
+            format!("dpkg:{trimmed_query}")
+        };
+        let package_pattern = format!("{package_query}%");
+        let vulnerability_pattern = format!("{trimmed_query}%");
+        let is_cve_query = trimmed_query.to_ascii_uppercase().starts_with("CVE-");
+        let search_clause = if is_cve_query {
+            "vulnerability_id LIKE ?4 COLLATE NOCASE OR aliases_json LIKE ?5 COLLATE NOCASE"
+        } else {
+            "package_id LIKE ?3 COLLATE NOCASE OR vulnerability_id LIKE ?4 COLLATE NOCASE"
+        };
         let matching_findings: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM analysis_findings
-                 WHERE report_id = ?1 AND (?2 = '' OR
-                   package_id LIKE ?3 COLLATE NOCASE OR
-                   vulnerability_id LIKE ?3 COLLATE NOCASE OR
-                   aliases_json LIKE ?3 COLLATE NOCASE)
-                   AND (?4 = '' OR severity_rank = CASE ?4 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'unknown' THEN 5 ELSE 99 END)
-                   AND (?5 = '' OR (?5 = 'exploited' AND known_exploited = 1) OR (?5 = 'not-exploited' AND known_exploited = 0))",
-                params![report_id, trimmed_query, pattern, severity, exploited],
+                &format!(
+                    "SELECT COUNT(*) FROM analysis_findings
+                     WHERE report_id = ?1 AND (?2 = '' OR ({search_clause}))
+                       AND (?6 = '' OR severity_rank = CASE ?6 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'unknown' THEN 5 ELSE 99 END)
+                       AND (?7 = '' OR (?7 = 'exploited' AND known_exploited = 1) OR (?7 = 'not-exploited' AND known_exploited = 0))"
+                ),
+                params![report_id, trimmed_query, package_pattern, vulnerability_pattern, format!("%{trimmed_query}%"), severity, exploited],
                 |row| row.get(0),
             )
             .map_err(db_error)?;
         let mut statement = connection
             .prepare(
-                "SELECT package_id, vulnerability_id, aliases_json, summary, severity,
-                        cvss_score, reference, source, known_exploited, kev_date_added
-                 FROM analysis_findings
-                 WHERE report_id = ?1 AND (?2 = '' OR
-                   package_id LIKE ?3 COLLATE NOCASE OR
-                   vulnerability_id LIKE ?3 COLLATE NOCASE OR
-                   aliases_json LIKE ?3 COLLATE NOCASE)
-                   AND (?4 = '' OR severity_rank = CASE ?4 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'unknown' THEN 5 ELSE 99 END)
-                   AND (?5 = '' OR (?5 = 'exploited' AND known_exploited = 1) OR (?5 = 'not-exploited' AND known_exploited = 0))
-                 ORDER BY severity_rank, cvss_score DESC, known_exploited DESC,
-                          package_id, vulnerability_id
-                 LIMIT ?6 OFFSET ?7",
+                &format!(
+                    "SELECT package_id, vulnerability_id, aliases_json, summary, severity,
+                            cvss_score, reference, source, known_exploited, kev_date_added
+                     FROM analysis_findings
+                     WHERE report_id = ?1 AND (?2 = '' OR ({search_clause}))
+                       AND (?6 = '' OR severity_rank = CASE ?6 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'unknown' THEN 5 ELSE 99 END)
+                       AND (?7 = '' OR (?7 = 'exploited' AND known_exploited = 1) OR (?7 = 'not-exploited' AND known_exploited = 0))
+                     ORDER BY severity_rank, cvss_score DESC, known_exploited DESC,
+                              package_id, vulnerability_id
+                     LIMIT ?8 OFFSET ?9"
+                ),
             )
             .map_err(db_error)?;
         let findings = statement
@@ -427,7 +577,9 @@ impl VulnerabilityCache for SqliteHistoryStore {
                 params![
                     report_id,
                     trimmed_query,
-                    pattern,
+                    package_pattern,
+                    vulnerability_pattern,
+                    format!("%{trimmed_query}%"),
                     severity,
                     exploited,
                     PAGE_SIZE as i64,
@@ -713,9 +865,12 @@ mod tests {
 
     fn test_store() -> SqliteHistoryStore {
         let connection = Connection::open_in_memory().unwrap();
-        connection.execute_batch("CREATE TABLE analysis_reports (id INTEGER PRIMARY KEY, scanned_at INTEGER, report_json TEXT); CREATE TABLE analysis_findings (report_id INTEGER, ordinal INTEGER, package_id TEXT, vulnerability_id TEXT, aliases_json TEXT, summary TEXT, severity TEXT, severity_rank INTEGER, cvss_score REAL, reference TEXT, source TEXT, known_exploited INTEGER, kev_date_added TEXT); CREATE TABLE remediation_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, package_name TEXT, vulnerability_id TEXT, fixed_version TEXT, success INTEGER, output TEXT);").unwrap();
+        connection.execute_batch("CREATE TABLE analysis_reports (id INTEGER PRIMARY KEY, scanned_at INTEGER, report_json TEXT); CREATE TABLE analysis_findings (report_id INTEGER, ordinal INTEGER, package_id TEXT, vulnerability_id TEXT, aliases_json TEXT, summary TEXT, severity TEXT, severity_rank INTEGER, cvss_score REAL, reference TEXT, source TEXT, known_exploited INTEGER, kev_date_added TEXT); CREATE TABLE remediation_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, package_name TEXT, vulnerability_id TEXT, fixed_version TEXT, success INTEGER, output TEXT); CREATE TABLE remediation_queue (package_id TEXT NOT NULL, vulnerability_id TEXT NOT NULL, finding_json TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY(package_id, vulnerability_id));").unwrap();
         connection
-            .execute("INSERT INTO analysis_reports VALUES (1, 10, '{}')", [])
+            .execute(
+                "INSERT INTO analysis_reports VALUES (1, 10, '{\"scanned_at\":10,\"findings\":[],\"total_findings\":2,\"sources\":[]}')",
+                [],
+            )
             .unwrap();
         connection.execute("INSERT INTO analysis_findings VALUES (1, 0, 'dpkg:a', 'OSV-1', '[\"CVE-2024-1111\"]', 'summary', 'HIGH', 1, 8.0, NULL, 'OSV', 0, NULL), (1, 1, 'dpkg:b', 'OSV-2', '[]', 'other', NULL, 5, NULL, NULL, 'OSV', 0, NULL)", []).unwrap();
         SqliteHistoryStore {
@@ -732,6 +887,21 @@ mod tests {
     }
 
     #[test]
+    fn vulnerability_search_matches_package_prefix_and_cve_alias() {
+        let store = test_store();
+        let package_matches = store.latest_findings_page(1, "a", "", "").unwrap().unwrap();
+        assert_eq!(package_matches.matching_findings, 1);
+        assert_eq!(package_matches.findings[0].package_id, "dpkg:a");
+
+        let cve_matches = store
+            .latest_findings_page(1, "CVE-2024-1111", "", "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(cve_matches.matching_findings, 1);
+        assert_eq!(cve_matches.findings[0].vulnerability_id, "OSV-1");
+    }
+
+    #[test]
     fn remediation_action_is_saved_and_read_from_store() {
         let store = test_store();
         store
@@ -741,5 +911,72 @@ mod tests {
         assert_eq!(history.len(), 1);
         assert!(history[0].success);
         assert_eq!(history[0].output, "done");
+    }
+
+    #[test]
+    fn package_queue_persists_findings_and_avoids_duplicates() {
+        let store = test_store();
+        assert_eq!(
+            store
+                .add_package_remediation_findings("dpkg:a")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            store
+                .add_package_remediation_findings("dpkg:a")
+                .unwrap()
+                .len(),
+            1
+        );
+        let queue = store.remediation_queue().unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].package_id, "dpkg:a");
+        store.add_package_remediation_findings("dpkg:b").unwrap();
+        store.remove_remediation_package("dpkg:a").unwrap();
+        let queue = store.remediation_queue().unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].package_id, "dpkg:b");
+    }
+
+    #[test]
+    fn add_all_for_package_uses_the_same_exact_package_path_as_single_add() {
+        let store = test_store();
+        {
+            let connection = store.connection.lock().unwrap();
+            for ordinal in 2..=8 {
+                connection
+                    .execute(
+                        "INSERT INTO analysis_findings VALUES (1, ?1, 'dpkg:a', ?2, '[]', 'summary', 'HIGH', 1, 8.0, NULL, 'OSV', 0, NULL)",
+                        params![ordinal, format!("OSV-{ordinal}")],
+                    )
+                    .unwrap();
+            }
+        }
+
+        let added = store.add_package_remediation_findings("dpkg:a").unwrap();
+        assert_eq!(added.len(), 8);
+        assert!(added.iter().all(|finding| finding.package_id == "dpkg:a"));
+
+        let queue = store.remediation_queue().unwrap();
+        assert_eq!(queue.len(), 8);
+        assert!(queue.iter().all(|finding| finding.package_id == "dpkg:a"));
+        assert!(!queue.iter().any(|finding| finding.package_id == "dpkg:b"));
+    }
+
+    #[test]
+    fn legacy_queue_import_is_atomic_and_deduplicates_entries() {
+        let store = test_store();
+        let finding = store
+            .latest_findings_for_package("dpkg:a")
+            .unwrap()
+            .remove(0);
+        store
+            .import_remediation_findings(&[finding.clone(), finding])
+            .unwrap();
+        let queue = store.remediation_queue().unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].package_id, "dpkg:a");
     }
 }

@@ -8,6 +8,28 @@ const withTimeout = (promise, milliseconds = 20000) => Promise.race([
 
 let searchTimer;
 let pageRequest = 0;
+let legacyQueueMigration;
+let remediationQueueRevision = 0;
+
+async function ensureLegacyQueueMigrated() {
+  if (!legacyQueueMigration) {
+    legacyQueueMigration = (async () => {
+      let legacy = [];
+      try { legacy = JSON.parse(localStorage.getItem('sbuln-remediation-queue') || '[]'); }
+      catch (error) { console.warn('La cola antigua de Remediación no se pudo leer:', error); }
+      if (Array.isArray(legacy) && legacy.length) {
+        const valid = legacy.filter(item => item?.package_id && item?.vulnerability_id);
+        await window.__TAURI__.core.invoke('import_remediation_findings', { findings: valid });
+      }
+      // Remove only after successful import, so an unavailable database can retry.
+      try { localStorage.removeItem('sbuln-remediation-queue'); } catch {}
+    })().catch(error => {
+      legacyQueueMigration = null;
+      throw error;
+    });
+  }
+  return legacyQueueMigration;
+}
 
 export const controller = {
   async loadInventory() {
@@ -98,101 +120,141 @@ export const controller = {
     }
   },
 
-  async prepareRemediation(item) {
-    model.remediationError = null;
-    item.planError = null;
-    model.remediationLoading[item.key] = true;
+  async preparePackageRemediation(packageId) {
+    model.remediationErrors ||= {};
+    delete model.remediationErrors[packageId];
+    model.remediationLoading[packageId] = true;
     view.renderRemediation();
     try {
-      const pkg = model.packages.find(candidate => candidate.id === item.package_id);
+      const pkg = model.packages.find(candidate => candidate.id === packageId);
       if (!pkg) throw new Error('El paquete ya no está en el inventario actual.');
-      const plan = await window.__TAURI__.core.invoke('get_remediation_plan', {
-        packageId: item.package_id,
+      const vulnerabilityIds = model.remediationItems
+        .filter(item => item.package_id === packageId)
+        .map(item => item.vulnerability_id);
+      const plan = await window.__TAURI__.core.invoke('get_package_remediation_plan', {
+        packageId,
         packageVersion: pkg.version,
-        vulnerabilityId: item.vulnerability_id,
+        vulnerabilityIds,
       });
-      model.remediationPlans[item.key] = plan;
+      model.remediationPlans[packageId] = plan;
     } catch (error) {
-      item.planError = error instanceof Error ? error.message : String(error);
+      model.remediationErrors[packageId] = error instanceof Error ? error.message : String(error);
     } finally {
-      delete model.remediationLoading[item.key];
+      delete model.remediationLoading[packageId];
       view.renderRemediation();
     }
   },
 
   async addPackageFindings(packageId) {
-    let added = false;
-    model.packageAdding = packageId;
+    if (model.bulkRemediation) return;
+    if (model.packagesAdding[packageId] || model.packagesRemoving[packageId]) return;
+    remediationQueueRevision += 1;
+    model.packagesAdding[packageId] = true;
     view.renderVulnerabilities();
     try {
+      // Do not block this click on importing a potentially huge legacy queue.
+      // The storage layer serializes both operations; the follow-up queue reload
+      // still waits for migration before showing the complete persisted state.
       const findings = await window.__TAURI__.core.invoke('get_package_vulnerability_findings', { packageId });
-      const seen = new Set(model.remediationItems.map(item => item.key));
-      for (const finding of findings.filter(item => item.package_id === packageId)) {
-        const key = `${finding.package_id}|${finding.vulnerability_id}`;
-        if (!seen.has(key)) { model.remediationItems.push({ ...finding, key }); seen.add(key); }
+      if (!Array.isArray(findings) || findings.length === 0) {
+        throw new Error('El último análisis no contiene CVE para este paquete. Vuelve a analizar Vulnerabilities.');
       }
-      localStorage.setItem('sbuln-remediation-queue', JSON.stringify(model.remediationItems));
+      const merged = new Map(model.remediationItems
+        .filter(item => item.package_id !== packageId)
+        .map(item => [item.key, item]));
+      for (const finding of findings) {
+        const key = `${finding.package_id}|${finding.vulnerability_id}`;
+        merged.set(key, { ...finding, key });
+      }
+      model.remediationItems = [...merged.values()];
+      delete model.remediationPlans[packageId];
+      delete model.remediationErrors[packageId];
       view.renderRemediation();
-      added = true;
+      this.loadRemediationQueue().catch(error => console.warn('La cola se actualizará al terminar la carga:', error));
     } catch (error) {
       console.error('No se pudieron añadir los hallazgos del paquete:', error);
       window.alert(error instanceof Error ? error.message : String(error));
     } finally {
-      model.packageAdding = null;
+      delete model.packagesAdding[packageId];
       view.renderVulnerabilities();
-      if (added) {
-        const group = [...document.querySelectorAll('.package-group')].find(item => item.dataset.packageId === packageId);
-        const button = group?.querySelector('.package-add-all');
-        if (button) { button.classList.add('add-success'); button.textContent = view.t('addedTick'); setTimeout(() => { button.classList.remove('add-success'); button.textContent = view.t('addPackageFindings'); }, 1600); }
-      }
     }
   },
 
-  async toggleRemediationFinding(finding, button) {
-    const key = `${finding.package_id}|${finding.vulnerability_id}`;
-    const queued = model.remediationItems.some(item => item.key === key);
-    if (queued) {
-      model.remediationItems = model.remediationItems.filter(item => item.key !== key);
-      localStorage.setItem('sbuln-remediation-queue', JSON.stringify(model.remediationItems));
-      this.persistQueueButtonState(button, false);
-      view.renderRemediation();
-      return;
-    }
-    button.disabled = true; button.classList.add('is-loading'); button.textContent = view.t('addingFinding');
+  async loadRemediationQueue() {
+    const revision = remediationQueueRevision;
+    await ensureLegacyQueueMigrated();
+    const saved = await window.__TAURI__.core.invoke('get_remediation_queue');
+    if (revision !== remediationQueueRevision) return;
+    model.remediationItems = saved.map(item => ({ ...item, key: `${item.package_id}|${item.vulnerability_id}` }));
+    model.remediationPlans = {};
+    view.renderRemediation(); view.renderVulnerabilities();
+  },
+
+  async removeRemediationPackage(packageId) {
+    if (model.bulkRemediation) return;
+    if (model.packagesAdding[packageId] || model.packagesRemoving[packageId]) return;
+    remediationQueueRevision += 1;
+    model.packagesRemoving[packageId] = true;
+    view.renderVulnerabilities();
     try {
-      model.remediationItems.push({ ...finding, key });
-      localStorage.setItem('sbuln-remediation-queue', JSON.stringify(model.remediationItems));
-      this.persistQueueButtonState(button, true);
+      await ensureLegacyQueueMigrated();
+      await window.__TAURI__.core.invoke('remove_remediation_package', { packageId });
+      model.remediationItems = model.remediationItems.filter(item => item.package_id !== packageId);
+      delete model.remediationPlans[packageId];
+      delete model.remediationErrors[packageId];
       view.renderRemediation();
     } catch (error) {
-      button.disabled = false; button.classList.remove('is-loading'); button.textContent = view.t('addToRemediation');
+      console.error('No se pudo quitar el paquete de Remediation:', error);
       window.alert(error instanceof Error ? error.message : String(error));
+    } finally {
+      delete model.packagesRemoving[packageId];
+      view.renderVulnerabilities();
     }
-  },
-
-  persistQueueButtonState(button, added) {
-    button.disabled = true; button.classList.remove('is-loading'); button.classList.add('add-success'); button.textContent = view.t(added ? 'addedTick' : 'removedTick');
-    setTimeout(() => { button.disabled = false; button.classList.remove('add-success'); button.textContent = view.t(added ? 'removeFromRemediation' : 'addToRemediation'); }, 1400);
   },
 
   async resolveAllRemediation() {
     if (model.bulkRemediation) return;
     model.bulkRemediation = true;
+    model.bulkRemediationError = null;
+    model.remediationNotice = null;
     view.renderRemediation();
     try {
-      for (const item of model.remediationItems) {
-        if (!item.remediationResult && !model.remediationPlans[item.key]) await this.prepareRemediation(item);
+      const packageIds = [...new Set(model.remediationItems.map(item => item.package_id))];
+      model.bulkRemediationTotal = packageIds.length;
+      model.bulkRemediationStage = 'plan';
+      for (const [index, packageId] of packageIds.entries()) {
+        model.bulkRemediationPackage = packageId;
+        model.bulkRemediationIndex = index + 1;
+        view.renderRemediation();
+        // A non-applicable plan can become applicable after apt metadata changes.
+        // Retry those on every explicit bulk evaluation instead of reusing stale
+        // "no candidate" results from an earlier click.
+        if (!model.remediationPlans[packageId]?.can_apply) {
+          await this.preparePackageRemediation(packageId);
+        }
       }
-      const eligible = model.remediationItems.filter(item => !item.remediationResult && model.remediationPlans[item.key]?.can_apply);
+      const eligible = packageIds.filter(packageId => model.remediationPlans[packageId]?.can_apply);
       if (!eligible.length) {
-        window.alert(view.t('noEligiblePlans'));
+        model.bulkRemediationError = view.t('remediationBulkFailed');
         return;
       }
-      const names = eligible.map(item => model.remediationPlans[item.key].package_name).join(', ');
+      const names = eligible.map(packageId => model.remediationPlans[packageId].package_name).join(', ');
       if (!window.confirm(`${view.t('bulkConfirm')} (${eligible.length}): ${names}`)) return;
-      for (const item of eligible) await this.executeRemediation(item, true);
+      model.bulkRemediationStage = 'update';
+      model.bulkRemediationTotal = eligible.length;
+      for (const [index, packageId] of eligible.entries()) {
+        model.bulkRemediationPackage = packageId;
+        model.bulkRemediationIndex = index + 1;
+        view.renderRemediation();
+        await this.executePackageRemediation(packageId, true);
+      }
+    } catch (error) {
+      model.bulkRemediationError = `${view.t('error')}: ${error instanceof Error ? error.message : String(error)}`;
+      console.error('Falló la actualización de paquetes:', error);
     } finally {
       model.bulkRemediation = false;
+      model.bulkRemediationStage = null;
+      model.bulkRemediationPackage = null;
       view.renderRemediation();
     }
   },
@@ -206,54 +268,142 @@ export const controller = {
     }
   },
 
-  async executeRemediation(item, confirmed = false) {
-    const plan = model.remediationPlans[item.key];
-    if (!plan?.can_apply || model.remediationLoading[item.key]) return;
-    const accepted = confirmed || window.confirm(`Se solicitará autorización del sistema para actualizar ${plan.package_name} a ${plan.candidate_version}.\n\nVersión instalada: ${plan.installed_version}\nCorregida desde: ${plan.fixed_version}\n\n¿Continuar?`);
+  async executePackageRemediation(packageId, confirmed = false) {
+    const plan = model.remediationPlans[packageId];
+    if (!plan?.can_apply || model.remediationLoading[packageId]) return;
+    const items = model.remediationItems.filter(item => item.package_id === packageId);
+    const vulnerabilityIds = items.map(item => item.vulnerability_id);
+    const coveredIds = new Set(plan.covered_findings.map(finding => finding.vulnerability_id));
+    const accepted = confirmed || window.confirm(`${view.t('confirmPackageUpgrade')}\n\n${plan.package_name}: ${plan.installed_version} → ${plan.candidate_version}\n${plan.covered_findings.length} CVE se podrían corregir.\n\n¿Continuar?`);
     if (!accepted) return;
-    model.remediationLoading[item.key] = true;
-    item.remediationError = null;
+    model.remediationLoading[packageId] = true;
+    for (const item of items) delete item.remediationError;
     view.renderRemediation();
     try {
       const result = await window.__TAURI__.core.invoke('execute_remediation', {
         packageId: plan.package_id,
         packageName: plan.package_name,
-        fixedVersion: plan.fixed_version,
         candidateVersion: plan.candidate_version,
         simulation: plan.simulation,
         installedVersion: plan.installed_version,
-        vulnerabilityId: plan.vulnerability_id,
+        vulnerabilityIds,
+        coveredVulnerabilityIds: [...coveredIds],
       });
-      item.remediationResult = result;
-      delete model.remediationPlans[item.key];
-      view.renderRemediation();
+      for (const item of items) {
+        if (coveredIds.has(item.vulnerability_id)) item.remediationResult = { ...result, verification: result.success ? 'unknown' : null };
+      }
+      delete model.remediationPlans[packageId];
       if (result.success) {
-        const analysisSucceeded = await this.analyze();
+        let queueRemoved = false;
         try {
-          if (!analysisSucceeded) throw new Error('El nuevo análisis no terminó correctamente');
-          let verification;
-          let found = false;
-          let complete = false;
-          for (let page = 1; page <= 100; page += 1) {
-            verification = await window.__TAURI__.core.invoke('get_vulnerability_findings_page', {
-              page, query: item.vulnerability_id, severity: '', exploited: '',
-            });
-            if (!verification?.sources?.some(source => source.source === 'OSV' && source.ok)) break;
-            found = verification.findings.some(finding => finding.package_id === item.package_id && finding.vulnerability_id === item.vulnerability_id);
-            if (found) break;
-            if (page * verification.page_size >= verification.matching_findings) { complete = true; break; }
+          remediationQueueRevision += 1;
+          await window.__TAURI__.core.invoke('remove_remediation_package', { packageId });
+          queueRemoved = true;
+          model.remediationItems = model.remediationItems.filter(item => item.package_id !== packageId);
+          delete model.remediationErrors[packageId];
+          model.remediationNotice = {
+            type: 'success',
+            text: view.t('packageUpdatedRemoved')(plan.package_name, plan.candidate_version),
+          };
+        } catch (error) {
+          model.remediationNotice = {
+            type: 'warning',
+            text: view.t('packageUpdatedRemovalFailed')(
+              plan.package_name,
+              plan.candidate_version,
+              error instanceof Error ? error.message : String(error),
+            ),
+          };
+          console.error('El paquete se actualizó, pero no se pudo quitar de Remediation:', error);
+        }
+        view.renderRemediation();
+        if (model.bulkRemediation) {
+          model.bulkRemediationStage = 'verify';
+          view.renderRemediation();
+        }
+        try {
+          const [liveIds] = await Promise.all([
+            window.__TAURI__.core.invoke('get_live_package_vulnerability_ids', { packageId }),
+            this.loadInventory(),
+          ]);
+          const liveIdSet = new Set(liveIds);
+          const remainingIds = [...coveredIds].filter(id => liveIdSet.has(id));
+          for (const item of items) {
+            if (coveredIds.has(item.vulnerability_id)) {
+              item.remediationResult.verification = liveIdSet.has(item.vulnerability_id) ? 'still-present' : 'resolved';
+            }
           }
-          if (verification?.sources?.some(source => source.source === 'OSV' && source.ok)) {
-            item.remediationResult.verification = found ? 'still-present' : complete ? 'resolved' : 'unknown';
-          } else item.remediationResult.verification = 'unknown';
-        } catch { item.remediationResult.verification = 'unknown'; }
+          if (queueRemoved) {
+            model.remediationNotice = remainingIds.length
+              ? { type: 'warning', text: view.t('packageUpdatedRemovedWithFindings')(plan.package_name, plan.candidate_version, remainingIds.length) }
+              : { type: 'success', text: view.t('packageUpdatedRemovedVerified')(plan.package_name, plan.candidate_version, coveredIds.size) };
+          }
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          model.remediationNotice = {
+            type: 'warning',
+            text: queueRemoved
+              ? view.t('packageUpdatedVerificationFailed')(plan.package_name, plan.candidate_version, detail)
+              : `${view.t('packageUpdatedRemovalFailed')(plan.package_name, plan.candidate_version, detail)} · ${view.t('remediationVerificationUnavailable')}`,
+          };
+        }
+        view.renderRemediation();
+      } else {
+        model.remediationNotice = {
+          type: 'error',
+          text: view.t('packageUpdateFailed')(
+            plan.package_name,
+            (result.output || view.t('remediationFailed')).slice(0, 400),
+          ),
+        };
         view.renderRemediation();
       }
+      this.loadRemediationHistory();
     } catch (error) {
-      item.remediationError = error instanceof Error ? error.message : String(error);
+      model.remediationNotice = {
+        type: 'error',
+        text: view.t('packageUpdateFailed')(plan.package_name, error instanceof Error ? error.message : String(error)),
+      };
+      for (const item of items) {
+        if (coveredIds.has(item.vulnerability_id)) item.remediationError = error instanceof Error ? error.message : String(error);
+      }
       view.renderRemediation();
     } finally {
-      delete model.remediationLoading[item.key];
+      delete model.remediationLoading[packageId];
+      view.renderRemediation();
+    }
+  },
+
+  async evaluateCleanup() {
+    model.cleanupLoading = true;
+    model.cleanupResult = null;
+    view.renderRemediation();
+    try {
+      model.cleanupPlan = await window.__TAURI__.core.invoke('get_cleanup_plan');
+    } catch (error) {
+      model.cleanupPlan = null;
+      model.cleanupResult = { error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      model.cleanupLoading = false;
+      view.renderRemediation();
+    }
+  },
+
+  async applyCleanup() {
+    const plan = model.cleanupPlan;
+    if (!plan?.can_apply || model.cleanupApplying) return;
+    if (!window.confirm(`${view.t('confirmCleanup')}\n\n${plan.packages.join(', ')}\n\n${plan.simulation}\n\n¿Continuar?`)) return;
+    model.cleanupApplying = true;
+    model.cleanupResult = null;
+    view.renderRemediation();
+    try {
+      model.cleanupResult = await window.__TAURI__.core.invoke('execute_cleanup', { approvedSimulation: plan.simulation });
+      model.cleanupPlan = null;
+      await this.loadInventory();
+    } catch (error) {
+      model.cleanupResult = { error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      model.cleanupApplying = false;
       view.renderRemediation();
     }
   },
@@ -278,19 +428,44 @@ export const controller = {
     view.el('nav-inventory').addEventListener('click', () => this.setTab('inventory'));
     view.el('nav-vulnerabilities').addEventListener('click', () => this.setTab('vulnerabilities'));
     view.el('nav-remediation').addEventListener('click', () => this.setTab('remediation'));
+    view.el('nav-cleanup').addEventListener('click', () => this.setTab('cleanup'));
     view.el('nav-settings').addEventListener('click', () => this.setTab('settings'));
-    view.el('clear-remediation').addEventListener('click', () => { model.remediationItems = []; localStorage.setItem('sbuln-remediation-queue', '[]'); model.remediationPlans = {}; view.renderRemediation(); });
+    view.el('clear-remediation').addEventListener('click', async () => {
+      if (model.bulkRemediation) return;
+      remediationQueueRevision += 1;
+      try {
+        await ensureLegacyQueueMigrated();
+        await window.__TAURI__.core.invoke('clear_remediation_queue');
+        try { localStorage.removeItem('sbuln-remediation-queue'); } catch {}
+        model.remediationItems = [];
+        model.remediationPlans = {};
+        model.remediationErrors = {};
+        view.renderRemediation();
+        view.renderVulnerabilities();
+      } catch (error) {
+        console.error('No se pudo vaciar la cola de Remediation:', error);
+        window.alert(error instanceof Error ? error.message : String(error));
+      }
+    });
     view.el('resolve-remediation').addEventListener('click', () => this.resolveAllRemediation());
+    view.el('evaluate-cleanup').addEventListener('click', () => this.evaluateCleanup());
+    view.el('apply-cleanup').addEventListener('click', () => this.applyCleanup());
     view.el('refresh').addEventListener('click', () => this.loadInventory());
     view.el('analyze').addEventListener('click', () => this.analyze());
     view.el('search').addEventListener('input', event => {
       model.query = event.target.value;
+      model.inventoryPage = 1;
       view.renderInventory();
     });
     view.el('vulnerability-search').addEventListener('input', event => {
       model.vulnerabilityQuery = event.target.value;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => this.loadFindings(1, model.vulnerabilityQuery), 250);
+      searchTimer = setTimeout(() => this.loadFindings(1, model.vulnerabilityQuery), 350);
+    });
+    view.el('vulnerability-search').addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      clearTimeout(searchTimer);
+      this.loadFindings(1, model.vulnerabilityQuery);
     });
     view.el('severity-filter').addEventListener('change', event => {
       model.vulnerabilitySeverity = event.target.value;
@@ -302,7 +477,18 @@ export const controller = {
     });
     view.el('findings-prev').addEventListener('click', () => this.loadFindings((model.report?.page ?? 1) - 1));
     view.el('findings-next').addEventListener('click', () => this.loadFindings((model.report?.page ?? 1) + 1));
+    view.el('inventory-prev').addEventListener('click', () => { model.inventoryPage -= 1; view.renderInventory(); });
+    view.el('inventory-next').addEventListener('click', () => { model.inventoryPage += 1; view.renderInventory(); });
+    view.el('history-prev').addEventListener('click', () => { model.historyPage -= 1; view.renderHistory(); });
+    view.el('history-next').addEventListener('click', () => { model.historyPage += 1; view.renderHistory(); });
+    view.el('remediation-prev').addEventListener('click', () => { model.remediationPage -= 1; view.renderRemediation(); });
+    view.el('remediation-next').addEventListener('click', () => { model.remediationPage += 1; view.renderRemediation(); });
+    view.el('remediation-history-prev').addEventListener('click', () => { model.remediationHistoryPage -= 1; view.renderRemediation(); });
+    view.el('remediation-history-next').addEventListener('click', () => { model.remediationHistoryPage += 1; view.renderRemediation(); });
+    view.el('cleanup-prev').addEventListener('click', () => { model.cleanupPage -= 1; view.renderCleanup(); });
+    view.el('cleanup-next').addEventListener('click', () => { model.cleanupPage += 1; view.renderCleanup(); });
     this.loadInventory().then(() => this.loadFindings(1, model.vulnerabilityQuery));
     this.loadRemediationHistory();
+    this.loadRemediationQueue();
   },
 };

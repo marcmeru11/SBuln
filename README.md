@@ -16,7 +16,7 @@ Los checks de este README indican implementación visible en el repositorio; no 
 - Detecta Debian, Ubuntu y derivados declarados con `ID` o `ID_LIKE` en `/etc/os-release`.
 - Consulta OSV por paquetes fuente y enriquece los hallazgos con CVSS de NVD e información de explotación de CISA KEV.
 - Presenta vulnerabilidades agrupadas por paquete, con severidad, CVSS, referencias, CVE reconocible y estado de explotación.
-- Permite buscar por paquete o identificador y filtrar por severidad y explotación. Los resultados se ordenan por prioridad y se cargan en páginas de 50.
+- Permite buscar por paquete o identificador y filtrar por severidad y explotación. Los resultados se ordenan por prioridad y se cargan en páginas de 50; las listas de inventario, remediación, limpieza e historiales también tienen paginación.
 - Mantiene historial de inventarios, incluidos paquetes añadidos, eliminados y versiones cambiadas; muestra hasta 30 escaneos.
 - Guarda informes e inventarios localmente en SQLite cifrado con SQLCipher. La clave se conserva en Secret Service del escritorio, no junto a la base.
 - Incluye CLI para inventario, historial y análisis, con salida JSON para inventario y análisis.
@@ -52,17 +52,19 @@ Los checks de este README indican implementación visible en el repositorio; no 
 ### 0.3 — Remediación · Implementado
 
 - [x] Pestaña Remediación conectada a Vulnerabilidades mediante una cola de revisión.
-- [x] Mostrar el total de hallazgos CVE en la navegación y añadir todos los hallazgos de un paquete en una acción.
-- [x] Consultar el detalle del aviso OSV y extraer versiones corregidas que coincidan con el paquete fuente y ecosistema Debian/Ubuntu.
-- [x] Comparar la candidata de `apt` con la versión corregida usando el comparador Debian.
-- [x] Simular la actualización con `apt-get --simulate` y mostrar su salida, incluidos cambios colaterales.
-- [x] Presentar evidencia, versión instalada/candidata, confianza y motivo cuando la evidencia no alcance.
-- [x] Bloquear la aplicación si falta versión corregida, la candidata no la alcanza o falla la simulación.
+- [x] Mostrar el total de hallazgos CVE en la navegación y añadir un paquete completo desde Vulnerabilities.
+- [x] Resumir cada paquete de Remediation por recuentos de CVE según gravedad y permitir quitar el paquete completo de la cola.
+- [x] Agrupar la cola de remediación por paquete y evaluar juntos sus CVE seleccionados.
+- [x] Consultar OSV para cada CVE y contrastar la versión instalada con sus versiones corregidas Debian/Ubuntu.
+- [x] Comprobar que `apt` ofrezca una versión estrictamente más nueva y que la simulación instale esa candidata.
+- [x] Ejecutar una simulación de `apt` por paquete y mostrar los CVE que la candidata cubre, los ya corregidos y los que siguen sin solución confirmada.
+- [x] Bloquear el upgrade si la candidata no es más nueva, no cubre CVE, no aparece en la simulación o apt propone retirar paquetes.
 - [x] Bloquear planes cuya simulación de `apt` proponga quitar paquetes.
 - [x] Revalidar inventario y candidata al aplicar; ejecutar el paquete y versión aprobados mediante `pkexec` y `apt-get` tras confirmación explícita.
-- [x] Preparar y aplicar secuencialmente todos los planes elegibles de la cola con una confirmación conjunta y autorización PolicyKit por paquete.
+- [x] Preparar y aplicar secuencialmente los planes elegibles de la cola, una actualización por paquete, con confirmación conjunta y autorización PolicyKit por paquete.
 - [x] Reanalizar después de una actualización exitosa, indicar si OSV sigue reportando el hallazgo y guardar resultado y salida en SQLite cifrado.
 - [x] Usar registros de paquetes Debian/Ubuntu de OSV para rangos afectados y correcciones propias de la distribución.
+- [x] Mostrar una pestaña independiente de limpieza con la lista y simulación completa de `apt autoremove`; aplicar solo tras revisión y autorización PolicyKit.
 
 ### 0.4 — Multiplataforma y distribución · Pendiente
 
@@ -161,7 +163,7 @@ Los diagnósticos se escriben en `$XDG_STATE_HOME/sbuln/sbuln.log`, o en `~/.loc
 - La asociación de vulnerabilidades depende de la identidad PURL disponible y de los datos publicados por OSV. No se debe interpretar la ausencia de hallazgos como una garantía de que un paquete sea seguro.
 - NVD y KEV enriquecen coincidencias encontradas por OSV; no son motores de descubrimiento independientes en esta versión.
 - Las recomendaciones y reparaciones solo cubren paquetes `dpkg` con evidencia OSV y simulación apt suficientes; casos ambiguos quedan bloqueados para revisión.
-- La cola de remediación se conserva entre sesiones en el almacenamiento local de la aplicación; los resultados de acciones se conservan en SQLite cifrado.
+- La cola de remediación y los resultados de acciones se conservan en SQLite cifrado.
 - La evaluación depende de los campos `affected` y `fixed` publicados por OSV. Los backports con versiones de distribución pueden quedar bloqueados si no existe un mapeo inequívoco entre la versión fuente corregida y la candidata binaria.
 - La aplicación consume los datos Debian/Ubuntu a través de OSV; no descarga directamente los feeds nativos del Debian Security Tracker ni de Ubuntu.
 - La simulación de `apt` informa cambios de dependencias, pero no puede garantizar compatibilidad de aplicaciones.

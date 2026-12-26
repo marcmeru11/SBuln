@@ -2,10 +2,85 @@ import { model } from './model.js';
 
 const text = {
   es: {
-      inventory: 'Inventario', vulnerabilities: 'Vulnerabilidades', remediation: 'Remediación', addPackageFindings: 'Añadir todos los CVE de este paquete', addingFindings: 'Añadiendo CVE…', addingFinding: 'Añadiendo…', addedTick: '✓ Añadido', removedTick: '✓ Quitado', resolveSelected: 'Resolver seleccionados', resolvingSelected: 'Preparando reparaciones…', noEligiblePlans: 'No hay planes con evidencia suficiente para aplicar.', bulkConfirm: 'Se aplicarán secuencialmente los planes elegibles. PolicyKit podrá pedir autorización para cada paquete. Confirmar', remediationEyebrow: 'RESOLUCIÓN', remediationSubtitle: 'Prepara y revisa vulnerabilidades seleccionadas.', remediationPreviewTitle: 'Planes revisables con evidencia', remediationPreviewBody: 'SBuln consulta la versión corregida en OSV y simula apt. Solo los planes con evidencia suficiente se pueden aplicar. Cada cambio requiere aprobación del sistema.', addToRemediation: 'Añadir a remediación', removeFromRemediation: 'Quitar', clearQueue: 'Vaciar lista', remediationEmpty: 'Añade vulnerabilidades desde la pestaña Vulnerabilidades para preparar su revisión.', remediationSource: 'Hallazgo de análisis', remediationStatus: 'Pendiente de evaluación de solución', remediationSafety: 'No se ha aplicado ningún cambio.', evaluatePlan: 'Evaluar solución y simular apt', evaluatingPlan: 'Consultando avisos y simulando apt…', confidence: 'Confianza', evidence: 'Evidencia', plannedCommand: 'Comando que se solicitará', commandUnavailable: 'No hay una candidata segura; no se puede formar un comando.', aptPreview: 'Vista previa de apt (simulación, sin cambios)', applyUpgrade: 'Aplicar actualización con autorización del sistema', applyingUpgrade: 'Aplicando actualización…', remediationApplied: 'Actualización completada; reanalizando vulnerabilidades…', remediationFailed: 'La actualización no terminó correctamente.', verificationResolved: 'hallazgo resuelto según OSV', verificationStillPresent: 'el hallazgo sigue presente', verificationUnknown: 'no se pudo verificar con OSV', remediationHistory: 'Historial reciente', noRemediationHistory: 'Aún no se han aplicado actualizaciones desde SBuln.', fixedVersion: 'Versión corregida', actionSucceeded: 'Completada', actionFailed: 'Fallida', showOutput: 'Ver salida', historySaveFailed: 'No se pudo guardar el resultado', noCommandOutput: 'Sin salida del gestor de paquetes.', remediationError: 'No se pudo preparar la remediación', settings: 'Ajustes', settingsSubtitle: 'Personaliza la apariencia y el idioma.', appearanceHint: 'Elige el tema de la aplicación.', languageHint: 'Elige el idioma de la aplicación.', localReadOnly: 'Local · acciones aprobadas', preferences: 'Preferencias', appearance: 'Apariencia', light: 'Claro', dark: 'Oscuro', languageLabel: 'Idioma', inventoryEyebrow: 'SISTEMA', inventorySubtitle: 'Software instalado en este equipo.', refresh: 'Actualizar', installedPackages: 'PAQUETES INSTALADOS', scanState: 'ESTADO', packages: 'Paquetes', searchPackages: 'Buscar paquetes…', name: 'Nombre', version: 'Versión', identifier: 'Identificador', scanHistory: 'Historial de escaneos', dateUtc: 'Fecha (UTC)', added: 'Nuevos', changed: 'Cambios', removed: 'Quitados', securityEyebrow: 'SEGURIDAD', vulnerabilitySubtitle: 'Hallazgos agrupados por paquete.', analyze: 'Analizar', searchFindings: 'Buscar paquete o CVE…', loading: 'Cargando', updated: 'Actualizado', error: 'Error', loadPackages: 'Cargando paquetes instalados…', noPackages: 'No se encontraron paquetes.', packageCount: n => `${n.toLocaleString('es')} paquetes`, noHistory: 'Todavía no hay escaneos guardados.', noReport: 'Ejecuta un análisis para consultar OSV, NVD y CISA KEV.', loadingReport: 'Cargando análisis guardado…', noFindings: 'No hay hallazgos para mostrar.', resultCount: n => `${n.toLocaleString('es')} hallazgos`, finding: 'hallazgo', findings: 'hallazgos', exploited: 'Explotada', notExploited: 'Sin explotación conocida', noVersion: 'Versión desconocida', source: 'Fuente', openLink: 'Abrir aviso en el navegador', page: 'Página', noSeverity: 'Sin severidad', lastQuery: 'Consulta', analyzing: 'Analizando', querySources: 'Consultando OSV, NVD y CISA KEV', historyCount: 'Últimos 30', footer: 'Inventario local', ipcError: 'El puente IPC de Tauri no está disponible.'
+    updatingSelected: 'Actualizando paquetes…', verifyingRemediation: 'Verificando vulnerabilidades…',
+    remediationVerifyingPackage: (name, index, total) => `Actualización de ${name} completada · verificando CVE · paquete ${index} de ${total}`,
+    remediationScanRunning: 'Consultando OSV solo para este paquete actualizado…',
+    remediationVerificationUnavailable: 'No se pudo completar la comprobación puntual con OSV.',
+    packageUpdatedRemoved: (name, version) => `${name} se actualizó a ${version} y se quitó de Remediation.`,
+    packageUpdatedRemovedVerified: (name, version, count) => `${name} se actualizó a ${version}, se quitó de Remediation y OSV ya no encuentra ${count} CVE seleccionados.`,
+    packageUpdatedRemovedWithFindings: (name, version, count) => `${name} se actualizó a ${version} y se quitó de Remediation; OSV todavía encuentra ${count} CVE seleccionados.`,
+    packageUpdatedVerificationFailed: (name, version, error) => `${name} se actualizó a ${version} y se quitó de Remediation, pero no se pudo verificar con OSV: ${error}`,
+    packageUpdatedRemovalFailed: (name, version, error) => `${name} se actualizó a ${version}, pero no se pudo quitar de Remediation: ${error}`,
+    packageUpdateFailed: (name, error) => `No se pudo actualizar ${name}: ${error}`,
+    remediationPlanningPackage: (name, index, total) => `Analizando ${name} · paquete ${index} de ${total}`,
+    remediationUpdatingPackage: (name, index, total) => `Actualizando ${name} · paquete ${index} de ${total}`,
+    remediationPlanChecking: count => `Comprobando la candidata de apt y ${count} avisos de OSV (hasta 16 consultas en paralelo)…`,
+    remediationUpdateRunning: 'Ejecutando la actualización autorizada y verificando el resultado…',
+    remediationBulkFailed: 'No se encontró ninguna actualización aplicable. Revisa los errores de cada paquete.',
+    removingPackage: 'Quitando paquete…',
+    cleanup: 'Limpieza', cleanupEyebrow: 'MANTENIMIENTO', cleanupSafetyTitle: 'Revisión antes de retirar',
+    cleanupSafetyBody: 'SBuln muestra la simulación de apt. No se quitará nada hasta que revises la lista y autorices la operación.',
+    cleanupCandidates: 'CANDIDATOS', cleanupResultsTitle: 'Paquetes propuestos por apt', cleanupCount: n => `${n} paquetes`,
+    cleanupProposed: 'Propuesto por apt',
+    selectedPackages: 'PAQUETES SELECCIONADOS', packagePlansHint: 'Un plan y una simulación por paquete',
+    selectedFindings: 'CVE EN COLA', packageFindingsHint: 'Agrupados bajo su paquete instalado',
+    readyPackages: 'ACTUALIZACIONES LISTAS', candidateCoverageHint: 'Candidata nueva que cubre CVE seleccionados',
+    severityCritical: 'Críticas', severityHigh: 'Altas', severityMedium: 'Medias', severityLow: 'Bajas', severityUnknown: 'Sin gravedad',
+    removePackageFromQueue: 'Quitar paquete',
+    packageHistorySummary: (total, success, failed) => `${total} acciones · ${success} completadas · ${failed} fallidas`,
+      inventory: 'Inventario', vulnerabilities: 'Vulnerabilidades', remediation: 'Remediación', addPackageFindings: 'Añadir este paquete', addingFindings: 'Añadiendo paquete…', addingFinding: 'Añadiendo…', addedTick: '✓ Añadido', removedTick: '✓ Quitado', resolveSelected: 'Actualizar paquetes elegibles', resolvingSelected: 'Preparando planes por paquete…', noEligiblePlans: 'No hay actualizaciones de paquete con evidencia suficiente para aplicar.', bulkConfirm: 'Se actualizarán secuencialmente los paquetes elegibles. PolicyKit podrá pedir autorización para cada paquete. Confirmar', remediationEyebrow: 'RESOLUCIÓN', remediationSubtitle: 'Evalúa y actualiza cada paquete una sola vez.', remediationPreviewTitle: 'Actualizaciones por paquete', remediationPreviewBody: 'Comprueba una versión candidata y simula una actualización por paquete. La aplicación requiere tu autorización.', addToRemediation: 'Añadir a remediación', removeFromRemediation: 'Quitar', clearQueue: 'Vaciar lista', remediationEmpty: 'Añade todos los CVE desde el botón de un paquete en Vulnerabilidades.', remediationSource: 'Hallazgo de análisis', remediationStatus: 'Pendiente de evaluación de solución', remediationSafety: 'No se ha aplicado ningún cambio.', evaluatePlan: 'Evaluar solución y simular apt', evaluatingPlan: 'Consultando avisos y simulando apt…', confidence: 'Confianza', evidence: 'Evidencia', plannedCommand: 'Comando que se solicitará', commandUnavailable: 'No hay una candidata segura; no se puede formar un comando.', aptPreview: 'Vista previa de apt (simulación, sin cambios)', applyUpgrade: 'Aplicar actualización con autorización del sistema', applyingUpgrade: 'Aplicando actualización…', remediationApplied: 'Actualización completada; reanalizando vulnerabilidades…', remediationFailed: 'La actualización no terminó correctamente.', verificationResolved: 'hallazgo resuelto según OSV', verificationStillPresent: 'el hallazgo sigue presente', verificationUnknown: 'no se pudo verificar con OSV', remediationHistory: 'Historial reciente', noRemediationHistory: 'Aún no se han aplicado actualizaciones desde SBuln.', fixedVersion: 'Versión corregida', actionSucceeded: 'Completada', actionFailed: 'Fallida', showOutput: 'Ver salida', historySaveFailed: 'No se pudo guardar el resultado', noCommandOutput: 'Sin salida del gestor de paquetes.', remediationError: 'No se pudo preparar la remediación', settings: 'Ajustes', settingsSubtitle: 'Personaliza la apariencia y el idioma.', appearanceHint: 'Elige el tema de la aplicación.', languageHint: 'Elige el idioma de la aplicación.', localReadOnly: 'Local · acciones aprobadas', preferences: 'Preferencias', appearance: 'Apariencia', light: 'Claro', dark: 'Oscuro', languageLabel: 'Idioma', inventoryEyebrow: 'SISTEMA', inventorySubtitle: 'Software instalado en este equipo.', refresh: 'Actualizar', installedPackages: 'PAQUETES INSTALADOS', scanState: 'ESTADO', packages: 'Paquetes', searchPackages: 'Buscar paquetes…', name: 'Nombre', version: 'Versión', identifier: 'Identificador', scanHistory: 'Historial de escaneos', dateUtc: 'Fecha (UTC)', added: 'Nuevos', changed: 'Cambios', removed: 'Quitados', securityEyebrow: 'SEGURIDAD', vulnerabilitySubtitle: 'Hallazgos agrupados por paquete.', analyze: 'Analizar', searchFindings: 'Buscar paquete o CVE…', loading: 'Cargando', updated: 'Actualizado', error: 'Error', loadPackages: 'Cargando paquetes instalados…', noPackages: 'No se encontraron paquetes.', packageCount: n => `${n.toLocaleString('es')} paquetes`, noHistory: 'Todavía no hay escaneos guardados.', noReport: 'Ejecuta un análisis para consultar OSV, NVD y CISA KEV.', loadingReport: 'Cargando análisis guardado…', noFindings: 'No hay hallazgos para mostrar.', resultCount: n => `${n.toLocaleString('es')} hallazgos`, finding: 'hallazgo', findings: 'hallazgos', exploited: 'Explotada', notExploited: 'Sin explotación conocida', noVersion: 'Versión desconocida', source: 'Fuente', openLink: 'Abrir aviso en el navegador', page: 'Página', noSeverity: 'Sin severidad', lastQuery: 'Consulta', analyzing: 'Analizando', querySources: 'Consultando OSV, NVD y CISA KEV', historyCount: 'Últimos 30', footer: 'Inventario local', ipcError: 'El puente IPC de Tauri no está disponible.'
   },
   en: {
-      inventory: 'Inventory', vulnerabilities: 'Vulnerabilities', remediation: 'Remediation', addPackageFindings: 'Add all CVEs for this package', addingFindings: 'Adding CVEs…', addingFinding: 'Adding…', addedTick: '✓ Added', removedTick: '✓ Removed', resolveSelected: 'Resolve selected', resolvingSelected: 'Preparing remediations…', noEligiblePlans: 'No plans have enough evidence to apply.', bulkConfirm: 'Eligible plans will be applied sequentially. PolicyKit may request authorization for each package. Confirm', remediationEyebrow: 'RESOLUTION', remediationSubtitle: 'Prepare selected vulnerabilities for review.', remediationPreviewTitle: 'Evidence based plans', remediationPreviewBody: 'SBuln checks fixed versions in OSV and simulates apt. Only plans with sufficient evidence can be applied. Every change requires system authorization.', addToRemediation: 'Add to remediation', removeFromRemediation: 'Remove', clearQueue: 'Clear list', remediationEmpty: 'Add vulnerabilities from the Vulnerabilities tab to prepare them for review.', remediationSource: 'Analysis finding', remediationStatus: 'Awaiting solution assessment', remediationSafety: 'No changes have been applied.', evaluatePlan: 'Evaluate solution and simulate apt', evaluatingPlan: 'Checking advisories and simulating apt…', confidence: 'Confidence', evidence: 'Evidence', plannedCommand: 'Command to be requested', commandUnavailable: 'No safe candidate is available; no command can be prepared.', aptPreview: 'apt preview (simulation, no changes)', applyUpgrade: 'Apply update with system authorization', applyingUpgrade: 'Applying update…', remediationApplied: 'Update completed; reanalyzing vulnerabilities…', remediationFailed: 'The update did not complete successfully.', verificationResolved: 'finding resolved according to OSV', verificationStillPresent: 'finding is still present', verificationUnknown: 'OSV verification unavailable', remediationHistory: 'Recent history', noRemediationHistory: 'No updates have been applied from SBuln yet.', fixedVersion: 'Fixed version', actionSucceeded: 'Completed', actionFailed: 'Failed', showOutput: 'View output', historySaveFailed: 'Could not save result', noCommandOutput: 'No package manager output.', remediationError: 'Could not prepare remediation', settings: 'Settings', settingsSubtitle: 'Customize appearance and language.', appearanceHint: 'Choose the app theme.', languageHint: 'Choose the app language.', localReadOnly: 'Local · approved actions', preferences: 'Preferences', appearance: 'Appearance', light: 'Light', dark: 'Dark', languageLabel: 'Language', inventoryEyebrow: 'SYSTEM', inventorySubtitle: 'Software installed on this device.', refresh: 'Refresh', installedPackages: 'INSTALLED PACKAGES', scanState: 'STATUS', packages: 'Packages', searchPackages: 'Search packages…', name: 'Name', version: 'Version', identifier: 'Identifier', scanHistory: 'Scan history', dateUtc: 'Date (UTC)', added: 'New', changed: 'Changed', removed: 'Removed', securityEyebrow: 'SECURITY', vulnerabilitySubtitle: 'Findings grouped by package.', analyze: 'Analyze', searchFindings: 'Search package or CVE…', loading: 'Loading', updated: 'Updated', error: 'Error', loadPackages: 'Loading installed packages…', noPackages: 'No packages found.', packageCount: n => `${n.toLocaleString('en')} packages`, noHistory: 'No saved scans yet.', noReport: 'Run an analysis to query OSV, NVD, and CISA KEV.', loadingReport: 'Loading saved analysis…', noFindings: 'No findings to show.', resultCount: n => `${n.toLocaleString('en')} findings`, finding: 'finding', findings: 'findings', exploited: 'Exploited', notExploited: 'No known exploitation', noVersion: 'Unknown version', source: 'Source', openLink: 'Open advisory in browser', page: 'Page', noSeverity: 'No severity', lastQuery: 'Checked', analyzing: 'Analyzing', querySources: 'Querying OSV, NVD, and CISA KEV', historyCount: 'Last 30', footer: 'Local inventory', ipcError: 'Tauri IPC bridge is not available.'
+    updatingSelected: 'Updating packages…', verifyingRemediation: 'Verifying vulnerabilities…',
+    remediationVerifyingPackage: (name, index, total) => `Update of ${name} completed · verifying CVEs · package ${index} of ${total}`,
+    remediationScanRunning: 'Querying OSV for this updated package only…',
+    remediationVerificationUnavailable: 'The targeted OSV check could not be completed.',
+    packageUpdatedRemoved: (name, version) => `${name} was updated to ${version} and removed from Remediation.`,
+    packageUpdatedRemovedVerified: (name, version, count) => `${name} was updated to ${version}, removed from Remediation, and OSV no longer reports ${count} selected CVEs.`,
+    packageUpdatedRemovedWithFindings: (name, version, count) => `${name} was updated to ${version} and removed from Remediation; OSV still reports ${count} selected CVEs.`,
+    packageUpdatedVerificationFailed: (name, version, error) => `${name} was updated to ${version} and removed from Remediation, but OSV verification failed: ${error}`,
+    packageUpdatedRemovalFailed: (name, version, error) => `${name} was updated to ${version}, but could not be removed from Remediation: ${error}`,
+    packageUpdateFailed: (name, error) => `Could not update ${name}: ${error}`,
+    remediationPlanningPackage: (name, index, total) => `Checking ${name} · package ${index} of ${total}`,
+    remediationUpdatingPackage: (name, index, total) => `Updating ${name} · package ${index} of ${total}`,
+    remediationPlanChecking: count => `Checking the apt candidate and ${count} OSV advisories (up to 16 concurrent lookups)…`,
+    remediationUpdateRunning: 'Running the authorized update and verifying the result…',
+    remediationBulkFailed: 'No applicable updates were found. Review the errors for each package.',
+    removingPackage: 'Removing package…',
+    cleanup: 'Cleanup', cleanupEyebrow: 'MAINTENANCE', cleanupSafetyTitle: 'Review before removal',
+    cleanupSafetyBody: 'SBuln shows apt’s simulation. Nothing is removed until you review the list and authorize the operation.',
+    cleanupCandidates: 'CANDIDATES', cleanupResultsTitle: 'Packages proposed by apt', cleanupCount: n => `${n} packages`,
+    cleanupProposed: 'Proposed by apt',
+    selectedPackages: 'SELECTED PACKAGES', packagePlansHint: 'One plan and simulation per package',
+    selectedFindings: 'QUEUED CVEs', packageFindingsHint: 'Grouped under their installed package',
+    readyPackages: 'UPDATES READY', candidateCoverageHint: 'New candidate covers selected CVEs',
+    severityCritical: 'Critical', severityHigh: 'High', severityMedium: 'Medium', severityLow: 'Low', severityUnknown: 'Unknown',
+    removePackageFromQueue: 'Remove package',
+    packageHistorySummary: (total, success, failed) => `${total} actions · ${success} completed · ${failed} failed`,
+      inventory: 'Inventory', vulnerabilities: 'Vulnerabilities', remediation: 'Remediation', addPackageFindings: 'Add this package', addingFindings: 'Adding package…', addingFinding: 'Adding…', addedTick: '✓ Added', removedTick: '✓ Removed', resolveSelected: 'Update eligible packages', resolvingSelected: 'Preparing package plans…', noEligiblePlans: 'No package updates have enough evidence to apply.', bulkConfirm: 'Eligible packages will be updated sequentially. PolicyKit may request authorization for each package. Confirm', remediationEyebrow: 'RESOLUTION', remediationSubtitle: 'Evaluate and update each package once.', remediationPreviewTitle: 'Package updates', remediationPreviewBody: 'Check a candidate version and simulate one update per package. Applying it requires your authorization.', addToRemediation: 'Add to remediation', removeFromRemediation: 'Remove', clearQueue: 'Clear list', remediationEmpty: 'Add all CVEs with a package button in Vulnerabilities.', remediationSource: 'Analysis finding', remediationStatus: 'Awaiting solution assessment', remediationSafety: 'No changes have been applied.', evaluatePlan: 'Evaluate solution and simulate apt', evaluatingPlan: 'Checking advisories and simulating apt…', confidence: 'Confidence', evidence: 'Evidence', plannedCommand: 'Command to be requested', commandUnavailable: 'No safe candidate is available; no command can be prepared.', aptPreview: 'apt preview (simulation, no changes)', applyUpgrade: 'Apply update with system authorization', applyingUpgrade: 'Applying update…', remediationApplied: 'Update completed; reanalyzing vulnerabilities…', remediationFailed: 'The update did not complete successfully.', verificationResolved: 'finding resolved according to OSV', verificationStillPresent: 'finding is still present', verificationUnknown: 'OSV verification unavailable', remediationHistory: 'Recent history', noRemediationHistory: 'No updates have been applied from SBuln yet.', fixedVersion: 'Fixed version', actionSucceeded: 'Completed', actionFailed: 'Failed', showOutput: 'View output', historySaveFailed: 'Could not save result', noCommandOutput: 'No package manager output.', remediationError: 'Could not prepare remediation', settings: 'Settings', settingsSubtitle: 'Customize appearance and language.', appearanceHint: 'Choose the app theme.', languageHint: 'Choose the app language.', localReadOnly: 'Local · approved actions', preferences: 'Preferences', appearance: 'Appearance', light: 'Light', dark: 'Dark', languageLabel: 'Language', inventoryEyebrow: 'SYSTEM', inventorySubtitle: 'Software installed on this device.', refresh: 'Refresh', installedPackages: 'INSTALLED PACKAGES', scanState: 'STATUS', packages: 'Packages', searchPackages: 'Search packages…', name: 'Name', version: 'Version', identifier: 'Identifier', scanHistory: 'Scan history', dateUtc: 'Date (UTC)', added: 'New', changed: 'Changed', removed: 'Removed', securityEyebrow: 'SECURITY', vulnerabilitySubtitle: 'Findings grouped by package.', analyze: 'Analyze', searchFindings: 'Search package or CVE…', loading: 'Loading', updated: 'Updated', error: 'Error', loadPackages: 'Loading installed packages…', noPackages: 'No packages found.', packageCount: n => `${n.toLocaleString('en')} packages`, noHistory: 'No saved scans yet.', noReport: 'Run an analysis to query OSV, NVD, and CISA KEV.', loadingReport: 'Loading saved analysis…', noFindings: 'No findings to show.', resultCount: n => `${n.toLocaleString('en')} findings`, finding: 'finding', findings: 'findings', exploited: 'Exploited', notExploited: 'No known exploitation', noVersion: 'Unknown version', source: 'Source', openLink: 'Open advisory in browser', page: 'Page', noSeverity: 'No severity', lastQuery: 'Checked', analyzing: 'Analyzing', querySources: 'Querying OSV, NVD, and CISA KEV', historyCount: 'Last 30', footer: 'Local inventory', ipcError: 'Tauri IPC bridge is not available.'
+  },
+};
+
+const extraText = {
+  es: {
+    evaluatePackagePlan: 'Evaluar actualización del paquete', evaluatingPackagePlan: 'Consultando avisos y simulando una actualización…',
+    installedVersion: 'Instalada', candidateVersion: 'Candidata', noNewerCandidate: 'No hay una versión más nueva disponible',
+    covered: 'La candidata cubre el aviso', alreadyFixed: 'Ya corregido en la versión instalada', unresolved: 'Sin solución confirmada',
+    applyPackageUpgrade: 'Actualizar este paquete', confirmPackageUpgrade: 'Se pedirá autorización del sistema para actualizar este paquete.',
+    cleanupTitle: 'Limpieza de paquetes', cleanupBody: 'Lista los paquetes que apt propone retirar como dependencias automáticas no necesarias.',
+    evaluateCleanup: 'Revisar limpieza', evaluatingCleanup: 'Simulando apt autoremove…', applyCleanup: 'Retirar paquetes propuestos por apt',
+    confirmCleanup: 'Se solicitará autorización del sistema para retirar los paquetes mostrados. Revisa la simulación antes de continuar.',
+    cleanupNoPackages: 'apt no propone paquetes automáticos para retirar.', cleanupResult: 'Resultado de la limpieza', cleanupFailed: 'La limpieza no terminó correctamente.',
+  },
+  en: {
+    evaluatePackagePlan: 'Evaluate package update', evaluatingPackagePlan: 'Checking advisories and simulating one update…',
+    installedVersion: 'Installed', candidateVersion: 'Candidate', noNewerCandidate: 'No newer version is available',
+    covered: 'Candidate covers this advisory', alreadyFixed: 'Already fixed in the installed version', unresolved: 'No confirmed fix',
+    applyPackageUpgrade: 'Update this package', confirmPackageUpgrade: 'System authorization will be requested to update this package.',
+    cleanupTitle: 'Package cleanup', cleanupBody: 'Lists packages apt proposes to remove as automatically installed dependencies that are no longer needed.',
+    evaluateCleanup: 'Review cleanup', evaluatingCleanup: 'Simulating apt autoremove…', applyCleanup: 'Remove packages proposed by apt',
+    confirmCleanup: 'System authorization will be requested to remove the listed packages. Review the simulation before continuing.',
+    cleanupNoPackages: 'apt does not propose any automatically removable packages.', cleanupResult: 'Cleanup result', cleanupFailed: 'Cleanup did not finish successfully.',
   },
 };
 
@@ -16,7 +91,28 @@ const cveOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 export const view = {
   el: id => document.getElementById(id),
-  t: key => text[model.preferences.language][key],
+  t: key => text[model.preferences.language][key] ?? extraText[model.preferences.language][key] ?? key,
+
+  severitySummary(items) {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+    for (const item of items) {
+      const severity = severityName(item.severity);
+      if (severity === 'critical') counts.critical += 1;
+      else if (severity === 'high') counts.high += 1;
+      else if (severity === 'medium' || severity === 'moderate') counts.medium += 1;
+      else if (severity === 'low') counts.low += 1;
+      else counts.unknown += 1;
+    }
+    const summary = document.createElement('div');
+    summary.className = 'remediation-severity-summary';
+    for (const [key, total] of Object.entries(counts)) {
+      const badge = document.createElement('span');
+      badge.className = `remediation-severity remediation-severity-${key}`;
+      badge.textContent = `${this.t(`severity${key[0].toUpperCase()}${key.slice(1)}`)} ${total}`;
+      summary.append(badge);
+    }
+    return summary;
+  },
 
   applyPreferences() {
     document.documentElement.dataset.theme = model.preferences.theme;
@@ -43,17 +139,20 @@ export const view = {
   renderNavigation() {
     const vulnerabilityTab = model.activeTab === 'vulnerabilities';
     const remediationTab = model.activeTab === 'remediation';
+    const cleanupTab = model.activeTab === 'cleanup';
     const settingsTab = model.activeTab === 'settings';
-    this.el('inventory-page').hidden = vulnerabilityTab || remediationTab || settingsTab;
+    this.el('inventory-page').hidden = vulnerabilityTab || remediationTab || cleanupTab || settingsTab;
     this.el('vulnerabilities-page').hidden = !vulnerabilityTab;
     this.el('remediation-page').hidden = !remediationTab;
+    this.el('cleanup-page').hidden = !cleanupTab;
     this.el('settings-page').hidden = !settingsTab;
-    this.el('nav-inventory').classList.toggle('active', !vulnerabilityTab && !remediationTab && !settingsTab);
+    this.el('nav-inventory').classList.toggle('active', !vulnerabilityTab && !remediationTab && !cleanupTab && !settingsTab);
     this.el('nav-vulnerabilities').classList.toggle('active', vulnerabilityTab);
     this.el('vulnerabilities-count').textContent = (model.report?.total_findings ?? model.report?.matching_findings ?? 0).toLocaleString(model.preferences.language);
     this.el('nav-remediation').classList.toggle('active', remediationTab);
+    this.el('nav-cleanup').classList.toggle('active', cleanupTab);
     this.el('nav-settings').classList.toggle('active', settingsTab);
-    this.el('breadcrumb').textContent = this.t(settingsTab ? 'settings' : remediationTab ? 'remediation' : vulnerabilityTab ? 'vulnerabilities' : 'inventory');
+    this.el('breadcrumb').textContent = this.t(settingsTab ? 'settings' : cleanupTab ? 'cleanup' : remediationTab ? 'remediation' : vulnerabilityTab ? 'vulnerabilities' : 'inventory');
     this.renderRemediation();
   },
 
@@ -64,9 +163,13 @@ export const view = {
     this.el('time').textContent = model.error || `${this.t('lastQuery')} · ${new Date().toLocaleTimeString(model.preferences.language, { hour: '2-digit', minute: '2-digit' })}`;
     this.el('count').textContent = this.t('packageCount')(packages.length);
     this.el('empty').textContent = model.error || (packages.length ? '' : model.loading ? this.t('loadPackages') : this.t('noPackages'));
+    const pageSize = 50;
+    const pageCount = Math.max(1, Math.ceil(packages.length / pageSize));
+    model.inventoryPage = Math.min(Math.max(1, model.inventoryPage), pageCount);
+    const start = (model.inventoryPage - 1) * pageSize;
     const rows = this.el('rows');
     rows.replaceChildren();
-    for (const item of packages) {
+    for (const item of packages.slice(start, start + pageSize)) {
       const row = document.createElement('tr');
       for (const value of [item.name, item.version, item.id]) {
         const cell = document.createElement('td');
@@ -75,12 +178,20 @@ export const view = {
       }
       rows.append(row);
     }
+    this.el('inventory-pagination').hidden = pageCount <= 1;
+    this.el('inventory-page-label').textContent = `${this.t('page')} ${model.inventoryPage} / ${pageCount}`;
+    this.el('inventory-prev').disabled = model.inventoryPage <= 1;
+    this.el('inventory-next').disabled = model.inventoryPage >= pageCount;
   },
 
   renderHistory() {
     const rows = this.el('history-rows');
     rows.replaceChildren();
-    for (const scan of model.scans) {
+    const pageSize = 10;
+    const pageCount = Math.max(1, Math.ceil(model.scans.length / pageSize));
+    model.historyPage = Math.min(Math.max(1, model.historyPage), pageCount);
+    const start = (model.historyPage - 1) * pageSize;
+    for (const scan of model.scans.slice(start, start + pageSize)) {
       const row = document.createElement('tr');
       const date = new Date(scan.scanned_at * 1000).toISOString().replace('T', ' ').slice(0, 19);
       for (const value of [`#${scan.id}`, date, scan.package_count, scan.added_count, scan.changed_count, scan.removed_count]) {
@@ -92,10 +203,17 @@ export const view = {
     }
     this.el('history-empty').textContent = model.scans.length ? '' : this.t('noHistory');
     this.el('history-count').textContent = this.t('historyCount');
+    this.el('history-prev').disabled = model.historyPage <= 1;
+    this.el('history-next').disabled = model.historyPage >= pageCount;
+    this.el('history-page-label').textContent = `${this.t('page')} ${model.historyPage} / ${pageCount}`;
+    this.el('history-prev').parentElement.hidden = pageCount <= 1;
   },
 
   renderAnalysisProgress() {
     this.el('analysis-state').textContent = `${this.t('querySources')} · ${model.analysisSeconds}s`;
+    if (model.bulkRemediationStage === 'verify') {
+      this.el('remediation-progress-detail').textContent = this.t('remediationScanRunning');
+    }
   },
 
   renderVulnerabilities() {
@@ -125,10 +243,11 @@ export const view = {
         || a.vulnerability_id.localeCompare(b.vulnerability_id)
       );
       const group = document.createElement('details');
-      group.className = 'package-group';
+      group.className = 'package-group vulnerability-package-group';
       group.dataset.packageId = packageId;
       group.open = openPackages.has(packageId);
       const summary = document.createElement('summary');
+      summary.className = 'remediation-package-row vulnerability-package-summary';
       const identity = document.createElement('span');
       identity.className = 'package-name';
       const packageInfo = model.packages.find(item => item.id === packageId);
@@ -138,21 +257,24 @@ export const view = {
       version.textContent = packageInfo?.version || this.t('noVersion');
       identity.append(name, version);
       const count = document.createElement('span');
-      count.className = 'package-count';
+      count.className = 'remediation-package-total-findings';
       count.textContent = `${packageFindings.length} ${packageFindings.length === 1 ? this.t('finding') : this.t('findings')}`;
-      const exploitedCount = packageFindings.filter(item => item.known_exploited).length;
-      summary.append(identity, count);
-      if (exploitedCount) {
-        const badge = document.createElement('span');
-        badge.className = 'package-critical';
-        badge.textContent = `${exploitedCount} ${this.t('exploited').toLocaleLowerCase(model.preferences.language)}`;
-        summary.append(badge);
-      }
+      const addAll = document.createElement('button');
+      addAll.type = 'button';
+      addAll.className = 'button secondary package-add-all';
+      const isQueued = model.remediationItems.some(item => item.package_id === packageId);
+      const isAdding = !!model.packagesAdding[packageId];
+      const isRemoving = !!model.packagesRemoving[packageId];
+      addAll.textContent = isAdding ? this.t('addingFindings') : isRemoving ? this.t('removingPackage') : isQueued ? this.t('removeFromRemediation') : this.t('addPackageFindings');
+      addAll.disabled = isAdding || isRemoving;
+      addAll.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (isQueued) window.__SBULN_CONTROLLER__?.removeRemediationPackage(packageId);
+        else window.__SBULN_CONTROLLER__?.addPackageFindings(packageId);
+      });
+      summary.append(identity, count, this.severitySummary(packageFindings), addAll);
       group.append(summary);
-      const groupActions = document.createElement('div'); groupActions.className = 'package-group-actions';
-      const addAll = document.createElement('button'); addAll.type = 'button'; addAll.className = 'button secondary package-add-all'; addAll.textContent = model.packageAdding === packageId ? this.t('addingFindings') : this.t('addPackageFindings'); addAll.disabled = model.packageAdding === packageId;
-      addAll.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); window.__SBULN_CONTROLLER__?.addPackageFindings(packageId); });
-      groupActions.append(addAll); group.append(groupActions);
       const cards = document.createElement('div');
       cards.className = 'finding-grid';
       for (const finding of packageFindings) cards.append(this.findingCard(finding));
@@ -190,78 +312,204 @@ export const view = {
     const container = this.el('remediation-list');
     if (!container) return;
     container.replaceChildren();
-    this.el('remediation-count').textContent = String(model.remediationItems.length);
+    const packages = new Map();
     for (const item of model.remediationItems) {
-      const card = document.createElement('article');
-      card.className = 'surface remediation-card';
-      const heading = document.createElement('div');
-      heading.className = 'remediation-card-heading';
-      const title = document.createElement('div');
-      const id = document.createElement('strong');
-      id.textContent = item.aliases.find(alias => alias.startsWith('CVE-')) || item.vulnerability_id;
-      const packageLine = document.createElement('p');
-      const pkg = model.packages.find(candidate => candidate.id === item.package_id);
-      packageLine.textContent = `${pkg?.name || item.package_id} · ${pkg?.version || this.t('noVersion')}`;
-      title.append(id, packageLine);
-      const remove = document.createElement('button');
-      remove.type = 'button'; remove.className = 'button secondary'; remove.textContent = this.t('removeFromRemediation');
-      remove.addEventListener('click', () => { model.remediationItems = model.remediationItems.filter(candidate => candidate.key !== item.key); localStorage.setItem('sbuln-remediation-queue', JSON.stringify(model.remediationItems)); delete model.remediationPlans[item.key]; this.renderRemediation(); });
-      heading.append(title, remove);
-      const summary = document.createElement('p'); summary.className = 'finding-summary'; summary.textContent = item.summary || '';
-      const status = document.createElement('p'); status.className = 'remediation-status'; status.textContent = `${this.t('remediationStatus')} · ${this.t('remediationSource')}: ${item.source}`;
-      card.append(heading, summary);
-      if (item.remediationResult) {
-        const result = document.createElement('p'); result.className = item.remediationResult.success ? 'remediation-success' : 'remediation-status';
-        const verificationText = ({ resolved: this.t('verificationResolved'), 'still-present': this.t('verificationStillPresent'), unknown: this.t('verificationUnknown') })[item.remediationResult.verification] || '';
-        result.textContent = item.remediationResult.success ? `${this.t('remediationApplied')}${verificationText ? ` · ${verificationText}` : ''}` : this.t('remediationFailed');
-        const output = document.createElement('pre'); output.className = 'remediation-output'; output.textContent = item.remediationResult.output || this.t('noCommandOutput');
-        card.append(result, output);
-        if (item.remediationResult.history_error) { const historyError = document.createElement('p'); historyError.className = 'remediation-error'; historyError.textContent = `${this.t('historySaveFailed')}: ${item.remediationResult.history_error}`; card.append(historyError); }
-      } else {
-        const plan = model.remediationPlans[item.key];
-        const error = item.planError || item.remediationError;
-        if (error) { const errorLine = document.createElement('p'); errorLine.className = 'remediation-error'; errorLine.textContent = error; card.append(errorLine); }
-        if (!plan) {
-          const prepare = document.createElement('button'); prepare.type = 'button'; prepare.className = 'button secondary';
-          prepare.textContent = model.remediationLoading[item.key] ? this.t('evaluatingPlan') : this.t('evaluatePlan');
-          prepare.disabled = !!model.remediationLoading[item.key];
-          prepare.addEventListener('click', () => window.__SBULN_CONTROLLER__?.prepareRemediation(item));
-          card.append(prepare);
-        } else {
-          const planStatus = document.createElement('p'); planStatus.className = plan.can_apply ? 'remediation-success' : 'remediation-status';
-          planStatus.textContent = `${this.t('confidence')}: ${plan.confidence} · ${plan.recommendation}`;
-          const source = document.createElement('a'); source.href = plan.evidence_url; source.target = '_blank'; source.rel = 'noreferrer'; source.textContent = `${this.t('evidence')}: OSV`;
-          const commandLabel = document.createElement('p'); commandLabel.className = 'muted remediation-safety'; commandLabel.textContent = this.t('plannedCommand');
-          const command = document.createElement('pre'); command.className = 'remediation-output'; command.textContent = plan.candidate_version ? `pkexec apt-get --yes install --only-upgrade -- ${plan.package_name}=${plan.candidate_version}` : this.t('commandUnavailable');
-          const simulationLabel = document.createElement('p'); simulationLabel.className = 'muted remediation-safety'; simulationLabel.textContent = this.t('aptPreview');
-          const simulation = document.createElement('pre'); simulation.className = 'remediation-output'; simulation.textContent = plan.simulation || this.t('noCommandOutput');
-          card.append(status, planStatus, source, commandLabel, command, simulationLabel, simulation);
-          if (plan.reason) { const reason = document.createElement('p'); reason.className = 'remediation-error'; reason.textContent = plan.reason; card.append(reason); }
-          const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'button primary';
-          apply.textContent = model.remediationLoading[item.key] ? this.t('applyingUpgrade') : this.t('applyUpgrade'); apply.disabled = !plan.can_apply || !!model.remediationLoading[item.key];
-          apply.addEventListener('click', () => window.__SBULN_CONTROLLER__?.executeRemediation(item));
-          card.append(apply);
-        }
-      }
-      container.append(card);
+      if (!packages.has(item.package_id)) packages.set(item.package_id, []);
+      packages.get(item.package_id).push(item);
     }
+    this.el('remediation-count').textContent = String(packages.size);
+    const orderedPackages = [...packages].sort(([idA], [idB]) => {
+      const nameA = model.packages.find(pkg => pkg.id === idA)?.name || idA;
+      const nameB = model.packages.find(pkg => pkg.id === idB)?.name || idB;
+      return nameA.localeCompare(nameB);
+    });
+    const pageSize = 10;
+    const pageCount = Math.max(1, Math.ceil(orderedPackages.length / pageSize));
+    model.remediationPage = Math.min(Math.max(1, model.remediationPage), pageCount);
+    const start = (model.remediationPage - 1) * pageSize;
+    for (const [packageId, items] of orderedPackages.slice(start, start + pageSize)) {
+      const pkg = model.packages.find(candidate => candidate.id === packageId);
+      const row = document.createElement('article');
+      row.className = 'surface remediation-package-row';
+      const identity = document.createElement('div');
+      identity.className = 'remediation-package-identity';
+      const name = document.createElement('strong');
+      name.textContent = pkg?.name || packageId;
+      const version = document.createElement('small');
+      version.textContent = pkg?.version || this.t('noVersion');
+      identity.append(name, version);
+      const count = document.createElement('span');
+      count.className = 'remediation-package-total-findings';
+      count.textContent = `${items.length} ${items.length === 1 ? this.t('finding') : this.t('findings')}`;
+      const severitySummary = this.severitySummary(items);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'button secondary remediation-remove-package';
+      remove.textContent = this.t('removePackageFromQueue');
+      remove.disabled = !!model.bulkRemediation;
+      remove.addEventListener('click', () => window.__SBULN_CONTROLLER__?.removeRemediationPackage(packageId));
+      row.append(identity, count, severitySummary, remove);
+      const packageError = model.remediationErrors?.[packageId]
+        || items.find(item => item.remediationError)?.remediationError
+        || (!model.remediationPlans[packageId]?.can_apply ? model.remediationPlans[packageId]?.reason : null);
+      if (packageError) {
+        const error = document.createElement('p');
+        error.className = 'remediation-package-error';
+        error.textContent = `${this.t('error')}: ${packageError}`;
+        row.append(error);
+      }
+      container.append(row);
+    }
+    this.el('remediation-pagination').hidden = pageCount <= 1;
+    this.el('remediation-page-label').textContent = `${this.t('page')} ${model.remediationPage} / ${pageCount}`;
+    this.el('remediation-prev').disabled = model.remediationPage <= 1;
+    this.el('remediation-next').disabled = model.remediationPage >= pageCount;
     this.el('remediation-empty').textContent = model.remediationItems.length ? '' : this.t('remediationEmpty');
-    this.el('clear-remediation').disabled = model.remediationItems.length === 0;
+    this.el('remediation-package-total').textContent = String(packages.size);
+    this.el('remediation-finding-total').textContent = String(model.remediationItems.length);
+    this.el('remediation-ready-total').textContent = String([...packages.keys()].filter(packageId => model.remediationPlans[packageId]?.can_apply).length);
+    const resultNotice = this.el('remediation-result-notice');
+    resultNotice.hidden = !model.remediationNotice;
+    resultNotice.className = `surface remediation-result-notice ${model.remediationNotice?.type || ''}`;
+    resultNotice.textContent = model.remediationNotice?.text || '';
+    this.el('clear-remediation').disabled = model.remediationItems.length === 0 || !!model.bulkRemediation;
     this.el('resolve-remediation').disabled = model.remediationItems.length === 0 || !!model.bulkRemediation;
-    this.el('resolve-remediation').textContent = model.bulkRemediation ? this.t('resolvingSelected') : this.t('resolveSelected');
+    this.el('resolve-remediation').textContent = model.bulkRemediation
+      ? model.bulkRemediationStage === 'update'
+        ? this.t('updatingSelected')
+        : model.bulkRemediationStage === 'verify'
+          ? this.t('verifyingRemediation')
+          : this.t('resolvingSelected')
+      : this.t('resolveSelected');
+    const progress = this.el('remediation-progress');
+    const progressTitle = this.el('remediation-progress-title');
+    const progressDetail = this.el('remediation-progress-detail');
+    const currentPackage = model.packages.find(pkg => pkg.id === model.bulkRemediationPackage);
+    const currentName = currentPackage?.name || model.bulkRemediationPackage || '';
+    const hasProgress = !!model.bulkRemediation || !!model.bulkRemediationError;
+    progress.hidden = !hasProgress;
+    progress.classList.toggle('has-error', !!model.bulkRemediationError && !model.bulkRemediation);
+    progress.querySelector('.remediation-progress-spinner').hidden = !model.bulkRemediation;
+    if (model.bulkRemediationError) {
+      progressTitle.textContent = this.t('error');
+      progressDetail.textContent = model.bulkRemediationError;
+    } else if (model.bulkRemediationStage === 'update') {
+      progressTitle.textContent = this.t('remediationUpdatingPackage')(currentName, model.bulkRemediationIndex, model.bulkRemediationTotal);
+      progressDetail.textContent = this.t('remediationUpdateRunning');
+    } else if (model.bulkRemediationStage === 'verify') {
+      progressTitle.textContent = this.t('remediationVerifyingPackage')(currentName, model.bulkRemediationIndex, model.bulkRemediationTotal);
+      progressDetail.textContent = this.t('remediationScanRunning');
+    } else if (model.bulkRemediation && currentName) {
+      progressTitle.textContent = this.t('remediationPlanningPackage')(currentName, model.bulkRemediationIndex, model.bulkRemediationTotal);
+      const currentFindingCount = model.remediationItems.filter(item => item.package_id === model.bulkRemediationPackage).length;
+      progressDetail.textContent = this.t('remediationPlanChecking')(currentFindingCount);
+    } else {
+      progressTitle.textContent = this.t('resolvingSelected');
+      progressDetail.textContent = '';
+    }
+
     const history = this.el('remediation-history-list');
     history.replaceChildren();
+    const packageHistory = new Map();
     for (const action of model.remediationHistory) {
+      if (!packageHistory.has(action.package_name)) packageHistory.set(action.package_name, []);
+      packageHistory.get(action.package_name).push(action);
+    }
+    const orderedHistory = [...packageHistory].sort(([, a], [, b]) => (b[0]?.created_at || 0) - (a[0]?.created_at || 0));
+    const historyPageSize = 10;
+    const historyPages = Math.max(1, Math.ceil(orderedHistory.length / historyPageSize));
+    model.remediationHistoryPage = Math.min(Math.max(1, model.remediationHistoryPage), historyPages);
+    const historyStart = (model.remediationHistoryPage - 1) * historyPageSize;
+    for (const [packageName, actions] of orderedHistory.slice(historyStart, historyStart + historyPageSize)) {
       const row = document.createElement('article'); row.className = 'remediation-history-row';
       const summary = document.createElement('div');
-      const name = document.createElement('strong'); name.textContent = `${action.package_name} · ${action.vulnerability_id}`;
-      const detail = document.createElement('small'); detail.textContent = `${this.t('fixedVersion')}: ${action.fixed_version} · ${new Date(action.created_at * 1000).toLocaleString(model.preferences.language)}`;
+      const name = document.createElement('strong'); name.textContent = packageName;
+      const successes = actions.filter(action => action.success).length;
+      const failures = actions.length - successes;
+      const detail = document.createElement('small'); detail.textContent = `${this.t('packageHistorySummary')(actions.length, successes, failures)} · ${new Date(actions[0].created_at * 1000).toLocaleString(model.preferences.language)}`;
       summary.append(name, detail);
-      const state = document.createElement('span'); state.className = action.success ? 'remediation-success' : 'remediation-error'; state.textContent = action.success ? this.t('actionSucceeded') : this.t('actionFailed');
-      const output = document.createElement('details'); const outputSummary = document.createElement('summary'); outputSummary.textContent = this.t('showOutput'); const pre = document.createElement('pre'); pre.className = 'remediation-output'; pre.textContent = action.output || this.t('noCommandOutput'); output.append(outputSummary, pre);
+      const state = document.createElement('span'); state.className = failures ? 'remediation-error' : 'remediation-success'; state.textContent = failures ? this.t('actionFailed') : this.t('actionSucceeded');
+      const output = document.createElement('details'); const outputSummary = document.createElement('summary'); outputSummary.textContent = this.t('showOutput'); const pre = document.createElement('pre'); pre.className = 'remediation-output'; pre.textContent = actions[0].output || this.t('noCommandOutput'); output.append(outputSummary, pre);
       row.append(summary, state, output); history.append(row);
     }
     this.el('remediation-history-empty').hidden = model.remediationHistory.length > 0;
+    this.el('remediation-history-page-label').textContent = `${this.t('page')} ${model.remediationHistoryPage} / ${historyPages}`;
+    this.el('remediation-history-prev').disabled = model.remediationHistoryPage <= 1;
+    this.el('remediation-history-next').disabled = model.remediationHistoryPage >= historyPages;
+    this.el('remediation-history-prev').parentElement.hidden = historyPages <= 1;
+    this.renderCleanup();
+  },
+
+  renderCleanup() {
+    const result = this.el('cleanup-result');
+    if (!result) return;
+    result.replaceChildren();
+    const packageList = this.el('cleanup-package-list');
+    packageList.replaceChildren();
+    const evaluate = this.el('evaluate-cleanup');
+    const apply = this.el('apply-cleanup');
+    const cleanupCount = this.el('cleanup-count');
+    evaluate.disabled = model.cleanupLoading || model.cleanupApplying;
+    evaluate.textContent = model.cleanupLoading ? this.t('evaluatingCleanup') : this.t('evaluateCleanup');
+    apply.disabled = !model.cleanupPlan?.can_apply || model.cleanupApplying;
+    apply.textContent = model.cleanupApplying ? this.t('applyingUpgrade') : this.t('applyCleanup');
+    cleanupCount.textContent = model.cleanupPlan ? this.t('cleanupCount')(model.cleanupPlan.packages.length) : '—';
+    if (model.cleanupResult?.error) {
+      const error = document.createElement('p');
+      error.className = 'remediation-error';
+      error.textContent = model.cleanupResult.error;
+      result.append(error);
+    }
+    if (model.cleanupResult && !model.cleanupResult.error) {
+      const heading = document.createElement('p');
+      heading.className = model.cleanupResult.success ? 'remediation-success' : 'remediation-error';
+      heading.textContent = model.cleanupResult.success ? this.t('actionSucceeded') : this.t('cleanupFailed');
+      const output = document.createElement('pre');
+      output.className = 'remediation-output';
+      output.textContent = model.cleanupResult.output || this.t('noCommandOutput');
+      result.append(heading, output);
+    }
+    const pagination = this.el('cleanup-pagination');
+    const packageCount = model.cleanupPlan?.packages.length || 0;
+    const pageSize = 20;
+    const pageCount = Math.max(1, Math.ceil(packageCount / pageSize));
+    model.cleanupPage = Math.min(Math.max(1, model.cleanupPage), pageCount);
+    pagination.hidden = !model.cleanupPlan || pageCount <= 1;
+    this.el('cleanup-page-label').textContent = `${this.t('page')} ${model.cleanupPage} / ${pageCount}`;
+    this.el('cleanup-prev').disabled = model.cleanupPage <= 1;
+    this.el('cleanup-next').disabled = model.cleanupPage >= pageCount;
+    if (!model.cleanupPlan) return;
+    const start = (model.cleanupPage - 1) * pageSize;
+    for (const packageName of model.cleanupPlan.packages.slice(start, start + pageSize)) {
+      const item = document.createElement('article');
+      item.className = 'surface remediation-package-row cleanup-package-row';
+      const identity = document.createElement('div');
+      identity.className = 'remediation-package-identity';
+      const name = document.createElement('strong');
+      name.textContent = packageName;
+      identity.append(name);
+      const status = document.createElement('span');
+      status.className = 'cleanup-proposal-status';
+      status.textContent = this.t('cleanupProposed');
+      item.append(identity, status);
+      packageList.append(item);
+    }
+    if (!packageCount) {
+      const count = document.createElement('p');
+      count.className = 'muted';
+      count.textContent = model.cleanupPlan.reason || this.t('cleanupNoPackages');
+      result.append(count);
+    }
+    const simulation = document.createElement('pre');
+    simulation.className = 'remediation-output';
+    simulation.textContent = model.cleanupPlan.simulation || this.t('noCommandOutput');
+    result.append(simulation);
+    if (model.cleanupPlan.reason && model.cleanupPlan.packages.length) {
+      const reason = document.createElement('p');
+      reason.className = 'remediation-error';
+      reason.textContent = model.cleanupPlan.reason;
+      result.append(reason);
+    }
   },
 
   findingCard(finding) {
@@ -306,13 +554,6 @@ export const view = {
       meta.append(open);
     }
     card.append(top, description, meta);
-    const action = document.createElement('button');
-    action.type = 'button'; action.className = 'button secondary remediation-add';
-    const key = `${finding.package_id}|${finding.vulnerability_id}`;
-    const queued = model.remediationItems.some(item => item.key === key);
-    action.textContent = this.t(queued ? 'removeFromRemediation' : 'addToRemediation');
-    action.addEventListener('click', () => window.__SBULN_CONTROLLER__?.toggleRemediationFinding(finding, action));
-    card.append(action);
     return card;
   },
 };

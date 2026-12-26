@@ -1,21 +1,35 @@
 const saved = key => {
   try { return localStorage.getItem(key); } catch { return null; }
 };
-const savedQueue = () => {
-  try { const items = JSON.parse(localStorage.getItem('sbuln-remediation-queue') || '[]'); return Array.isArray(items) ? items : []; }
-  catch { return []; }
-};
 
 export const model = {
   packages: [],
   scans: [],
   latestScan: null,
   report: null,
-  remediationItems: savedQueue(),
+  remediationItems: [],
   remediationPlans: {},
   remediationLoading: {},
   remediationError: null,
+  remediationErrors: {},
+  cleanupPlan: null,
+  cleanupLoading: false,
+  cleanupApplying: false,
+  cleanupResult: null,
   remediationHistory: [],
+  packagesAdding: {},
+  packagesRemoving: {},
+  bulkRemediationPackage: null,
+  bulkRemediationStage: null,
+  bulkRemediationIndex: 0,
+  bulkRemediationTotal: 0,
+  bulkRemediationError: null,
+  remediationNotice: null,
+  inventoryPage: 1,
+  historyPage: 1,
+  remediationPage: 1,
+  remediationHistoryPage: 1,
+  cleanupPage: 1,
   query: '',
   vulnerabilityQuery: '',
   vulnerabilitySeverity: '',
