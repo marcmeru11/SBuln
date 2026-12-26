@@ -14,10 +14,11 @@
         <div class="brand"><span class="brand-mark">S</span><span>SBuln</span></div>
         <nav aria-label="Secciones">
           <button id="nav-inventory" class="nav-link active" type="button"><span aria-hidden="true">▦</span><span data-i18n="inventory">Inventario</span></button>
-          <button id="nav-vulnerabilities" class="nav-link" type="button"><span aria-hidden="true">◈</span><span data-i18n="vulnerabilities">Vulnerabilidades</span></button>
+          <button id="nav-vulnerabilities" class="nav-link" type="button"><span aria-hidden="true">◈</span><span data-i18n="vulnerabilities">Vulnerabilidades</span><span id="vulnerabilities-count" class="nav-count">0</span></button>
+          <button id="nav-remediation" class="nav-link" type="button"><span aria-hidden="true">✓</span><span data-i18n="remediation">Remediación</span><span id="remediation-count" class="nav-count">0</span></button>
           <button id="nav-settings" class="nav-link" type="button"><span aria-hidden="true">⚙</span><span data-i18n="settings">Ajustes</span></button>
         </nav>
-        <div class="sidebar-foot"><span class="status-dot"></span><span data-i18n="localReadOnly">Local · solo lectura</span></div>
+        <div class="sidebar-foot"><span class="status-dot"></span><span data-i18n="localReadOnly">Local · acciones aprobadas</span></div>
       </aside>
 
       <main class="main-area">
@@ -64,6 +65,13 @@
             <div class="pagination"><button id="findings-prev" class="button secondary" type="button">←</button><span id="findings-page-label">—</span><button id="findings-next" class="button secondary" type="button">→</button></div>
           </section>
         </section>
+        <section id="remediation-page" class="page" hidden>
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="remediationEyebrow">RESOLUCIÓN</p><h1 data-i18n="remediation">Remediación</h1><p class="subtitle" data-i18n="remediationSubtitle">Prepara y revisa vulnerabilidades seleccionadas.</p></div><div class="remediation-actions"><button id="resolve-remediation" class="button primary" type="button" data-i18n="resolveSelected">Resolver seleccionados</button><button id="clear-remediation" class="button secondary" type="button" data-i18n="clearQueue">Vaciar lista</button></div></div>
+          <section class="surface remediation-notice"><strong data-i18n="remediationPreviewTitle">Preparación de planes</strong><p data-i18n="remediationPreviewBody">Esta versión organiza hallazgos para su revisión. Aún no confirma versiones corregidas ni ejecuta cambios en el sistema.</p></section>
+          <section id="remediation-list" class="remediation-list"></section>
+          <p id="remediation-empty" class="empty-message" aria-live="polite"></p>
+          <section class="surface remediation-history"><h2 data-i18n="remediationHistory">Historial reciente</h2><div id="remediation-history-list"></div><p id="remediation-history-empty" class="empty-message" data-i18n="noRemediationHistory">Aún no se han aplicado actualizaciones desde SBuln.</p></section>
+        </section>
         <section id="settings-page" class="page" hidden>
           <div class="page-heading"><div><p class="eyebrow" data-i18n="preferences">PREFERENCIAS</p><h1 data-i18n="settings">Ajustes</h1><p class="subtitle" data-i18n="settingsSubtitle">Personaliza la apariencia y el idioma.</p></div></div>
           <section class="surface settings-page-card">
@@ -71,7 +79,7 @@
             <label><span><strong data-i18n="languageLabel">Idioma</strong><small data-i18n="languageHint">Elige el idioma de la aplicación.</small></span><select id="language-select"><option value="es">Español</option><option value="en">English</option></select></label>
           </section>
         </section>
-        <footer><span>SBuln 0.2.0</span><span data-i18n="footer">Inventario local</span></footer>
+        <footer><span>SBuln 0.3.0</span><span data-i18n="footer">Inventario local</span></footer>
       </main>
     </div>
   </body>

@@ -241,3 +241,33 @@ fn record_vulnerabilities(
             .push(package_id.to_owned());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_cve_aliases_and_ignores_non_cve_ids() {
+        assert_eq!(
+            cve_alias("UBUNTU-CVE-2024-50302"),
+            Some("CVE-2024-50302".into())
+        );
+        assert_eq!(
+            cve_alias("CVE-2023-12345-extra"),
+            Some("CVE-2023-12345".into())
+        );
+        assert_eq!(cve_alias("GHSA-abcd-efgh-1234"), None);
+        assert_eq!(cve_alias("CVE-24-12"), None);
+    }
+
+    #[test]
+    fn maps_advisory_to_each_package_only_once_per_record() {
+        let mut map = HashMap::new();
+        record_vulnerabilities(
+            &mut map,
+            "dpkg:a",
+            &[VulnerabilityId { id: "OSV-1".into() }],
+        );
+        assert_eq!(map.get("OSV-1").unwrap(), &["dpkg:a"]);
+    }
+}

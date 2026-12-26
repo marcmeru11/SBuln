@@ -1,5 +1,7 @@
 import { controller } from './controller.js';
 
+window.__SBULN_CONTROLLER__ = controller;
+
 window.addEventListener('error', event => {
   console.error('Error de interfaz SBuln:', event.message, event.filename, event.lineno);
 });

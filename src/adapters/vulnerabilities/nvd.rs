@@ -159,3 +159,17 @@ fn score_label(score: f32) -> String {
     }
     .into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::score_label;
+
+    #[test]
+    fn cvss_scores_map_to_expected_severity_bands() {
+        assert_eq!(score_label(9.8), "CRITICAL");
+        assert_eq!(score_label(7.0), "HIGH");
+        assert_eq!(score_label(4.0), "MEDIUM");
+        assert_eq!(score_label(0.1), "LOW");
+        assert_eq!(score_label(0.0), "NONE");
+    }
+}

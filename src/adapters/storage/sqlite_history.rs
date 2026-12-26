@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 use crate::core::{
     model::{
         installed_software::InstalledSoftware,
+        remediation::RemediationActionRecord,
         scan::ScanSummary,
         scan_history::ScanHistory,
         vulnerability::{
@@ -35,6 +36,84 @@ impl Clone for SqliteHistoryStore {
 }
 
 impl SqliteHistoryStore {
+    pub fn latest_findings_for_package(
+        &self,
+        package_id: &str,
+    ) -> Result<Vec<VulnerabilityFinding>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let mut statement = connection.prepare("SELECT package_id, vulnerability_id, aliases_json, summary, severity, cvss_score, reference, source, known_exploited, kev_date_added FROM analysis_findings WHERE report_id=(SELECT id FROM analysis_reports ORDER BY id DESC LIMIT 1) AND package_id=?1 ORDER BY severity_rank, cvss_score DESC, vulnerability_id").map_err(db_error)?;
+        statement
+            .query_map([package_id], |row| {
+                let aliases_json: String = row.get(2)?;
+                Ok(VulnerabilityFinding {
+                    package_id: row.get(0)?,
+                    vulnerability_id: row.get(1)?,
+                    aliases: serde_json::from_str(&aliases_json).unwrap_or_default(),
+                    summary: row.get(3)?,
+                    severity: row.get(4)?,
+                    cvss_score: row.get(5)?,
+                    reference: row.get(6)?,
+                    source: row.get(7)?,
+                    known_exploited: row.get::<_, i64>(8)? != 0,
+                    kev_date_added: row.get(9)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)
+    }
+
+    pub fn recent_remediation_actions(&self) -> Result<Vec<RemediationActionRecord>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let mut statement = connection.prepare(
+            "SELECT created_at, package_name, vulnerability_id, fixed_version, success, output FROM remediation_actions ORDER BY id DESC LIMIT 50",
+        ).map_err(db_error)?;
+        statement
+            .query_map([], |row| {
+                Ok(RemediationActionRecord {
+                    created_at: row.get(0)?,
+                    package_name: row.get(1)?,
+                    vulnerability_id: row.get(2)?,
+                    fixed_version: row.get(3)?,
+                    success: row.get::<_, i64>(4)? != 0,
+                    output: row.get(5)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)
+    }
+
+    pub fn record_remediation_action(
+        &self,
+        package_name: &str,
+        vulnerability_id: &str,
+        fixed_version: &str,
+        success: bool,
+        output: &str,
+    ) -> Result<(), String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let created_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_secs() as i64)
+            .unwrap_or_default();
+        let shortened: String = output.chars().take(16_000).collect();
+        connection.execute(
+            "INSERT INTO remediation_actions (created_at, package_name, vulnerability_id, fixed_version, success, output) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![created_at, package_name, vulnerability_id, fixed_version, success, shortened],
+        ).map_err(db_error)?;
+        Ok(())
+    }
+
     pub fn open_default() -> Result<Self, String> {
         crate::diagnostics::info("Almacenamiento: resolviendo carpeta de datos");
         let path = database_path()?;
@@ -151,6 +230,15 @@ impl SqliteHistoryStore {
                known_exploited INTEGER NOT NULL,
                kev_date_added TEXT,
                PRIMARY KEY(report_id, ordinal)
+             );
+             CREATE TABLE IF NOT EXISTS remediation_actions (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               created_at INTEGER NOT NULL,
+               package_name TEXT NOT NULL,
+               vulnerability_id TEXT NOT NULL,
+               fixed_version TEXT NOT NULL,
+               success INTEGER NOT NULL,
+               output TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC);",
             )
@@ -617,4 +705,41 @@ fn database_path() -> Result<PathBuf, String> {
 
 fn db_error(error: rusqlite::Error) -> String {
     format!("Error SQLite: {error}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_store() -> SqliteHistoryStore {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE analysis_reports (id INTEGER PRIMARY KEY, scanned_at INTEGER, report_json TEXT); CREATE TABLE analysis_findings (report_id INTEGER, ordinal INTEGER, package_id TEXT, vulnerability_id TEXT, aliases_json TEXT, summary TEXT, severity TEXT, severity_rank INTEGER, cvss_score REAL, reference TEXT, source TEXT, known_exploited INTEGER, kev_date_added TEXT); CREATE TABLE remediation_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, package_name TEXT, vulnerability_id TEXT, fixed_version TEXT, success INTEGER, output TEXT);").unwrap();
+        connection
+            .execute("INSERT INTO analysis_reports VALUES (1, 10, '{}')", [])
+            .unwrap();
+        connection.execute("INSERT INTO analysis_findings VALUES (1, 0, 'dpkg:a', 'OSV-1', '[\"CVE-2024-1111\"]', 'summary', 'HIGH', 1, 8.0, NULL, 'OSV', 0, NULL), (1, 1, 'dpkg:b', 'OSV-2', '[]', 'other', NULL, 5, NULL, NULL, 'OSV', 0, NULL)", []).unwrap();
+        SqliteHistoryStore {
+            connection: Arc::new(Mutex::new(connection)),
+        }
+    }
+
+    #[test]
+    fn package_finding_query_returns_only_exact_package_records() {
+        let findings = test_store().latest_findings_for_package("dpkg:a").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].vulnerability_id, "OSV-1");
+        assert_eq!(findings[0].aliases, ["CVE-2024-1111"]);
+    }
+
+    #[test]
+    fn remediation_action_is_saved_and_read_from_store() {
+        let store = test_store();
+        store
+            .record_remediation_action("demo", "OSV-1", "1.2", true, "done")
+            .unwrap();
+        let history = store.recent_remediation_actions().unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(history[0].success);
+        assert_eq!(history[0].output, "done");
+    }
 }

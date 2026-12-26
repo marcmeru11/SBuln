@@ -9,9 +9,10 @@ use crate::{
         vulnerabilities::{cisa_kev::CisaKevEnricher, nvd::NvdEnricher, osv::OsvSource},
     },
     core::{
+        model::remediation::{RemediationActionRecord, RemediationPlan, RemediationResult},
         model::vulnerability::VulnerabilityFindingsPage,
         model::{installed_software::InstalledSoftware, scan_history::ScanHistory},
-        services::{inventory, vulnerability_analysis},
+        services::{inventory, remediation, vulnerability_analysis},
     },
 };
 
@@ -115,6 +116,111 @@ async fn get_vulnerability_findings_page(
 }
 
 #[tauri::command]
+async fn get_remediation_plan(
+    package_id: String,
+    package_version: String,
+    vulnerability_id: String,
+) -> Result<RemediationPlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let packages = remediation::current_packages()?;
+        let package = packages
+            .iter()
+            .find(|item| item.id == package_id)
+            .ok_or_else(|| {
+                "El paquete ya no aparece instalado; actualiza el inventario".to_string()
+            })?;
+        if package.version != package_version {
+            return Err("La versión instalada cambió desde el análisis; vuelve a analizar".into());
+        }
+        remediation::prepare_plan(package, &vulnerability_id)
+    })
+    .await
+    .map_err(|error| format!("Falló el hilo de plan de reparación: {error}"))?
+}
+
+#[tauri::command]
+async fn get_remediation_history(
+    storage: State<'_, StorageState>,
+) -> Result<Vec<RemediationActionRecord>, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || history.recent_remediation_actions())
+        .await
+        .map_err(|error| format!("Falló el hilo del historial de reparaciones: {error}"))?
+}
+
+#[tauri::command]
+async fn get_package_vulnerability_findings(
+    storage: State<'_, StorageState>,
+    package_id: String,
+) -> Result<Vec<crate::core::model::vulnerability::VulnerabilityFinding>, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || history.latest_findings_for_package(&package_id))
+        .await
+        .map_err(|error| format!("Falló la carga de CVE del paquete: {error}"))?
+}
+
+#[tauri::command]
+async fn execute_remediation(
+    storage: State<'_, StorageState>,
+    package_id: String,
+    package_name: String,
+    fixed_version: String,
+    candidate_version: String,
+    simulation: String,
+    installed_version: String,
+    vulnerability_id: String,
+) -> Result<RemediationResult, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let packages = remediation::current_packages()?;
+        let package = packages
+            .iter()
+            .find(|item| item.id == package_id)
+            .ok_or_else(|| "El paquete ya no aparece instalado".to_string())?;
+        if package.name != package_name || package.version != installed_version {
+            return Err("El inventario cambió desde que se aprobó el plan".into());
+        }
+        let current_plan = remediation::prepare_plan(package, &vulnerability_id)?;
+        if !current_plan.can_apply
+            || current_plan.fixed_version.as_deref() != Some(fixed_version.as_str())
+            || current_plan.candidate_version.as_deref() != Some(candidate_version.as_str())
+            || current_plan.simulation != simulation
+        {
+            return Err(
+                "La evidencia o la vista previa cambiaron; vuelve a evaluar el plan".into(),
+            );
+        }
+        let (code, output) = remediation::execute_upgrade(
+            &package_name,
+            &fixed_version,
+            &candidate_version,
+            &simulation,
+            &installed_version,
+        )?;
+        let success = code == 0;
+        let history_error = history
+            .record_remediation_action(
+                &package_name,
+                &vulnerability_id,
+                &fixed_version,
+                success,
+                &output,
+            )
+            .err();
+        Ok(RemediationResult {
+            package_name,
+            exit_code: Some(code),
+            output,
+            success,
+            verification: None,
+            history_error,
+        })
+    })
+    .await
+    .map_err(|error| format!("Falló el hilo de actualización: {error}"))?
+}
+
+#[tauri::command]
 fn open_osv_vulnerability(vulnerability_id: String) -> Result<(), String> {
     if vulnerability_id.is_empty()
         || vulnerability_id.len() > 200
@@ -160,6 +266,10 @@ pub fn run() {
             get_scan_history,
             analyze_vulnerabilities,
             get_vulnerability_findings_page,
+            get_remediation_plan,
+            get_remediation_history,
+            get_package_vulnerability_findings,
+            execute_remediation,
             open_osv_vulnerability
         ])
         .run(tauri::generate_context!("tauri.conf.json"))

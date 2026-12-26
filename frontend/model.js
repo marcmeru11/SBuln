@@ -1,12 +1,21 @@
 const saved = key => {
   try { return localStorage.getItem(key); } catch { return null; }
 };
+const savedQueue = () => {
+  try { const items = JSON.parse(localStorage.getItem('sbuln-remediation-queue') || '[]'); return Array.isArray(items) ? items : []; }
+  catch { return []; }
+};
 
 export const model = {
   packages: [],
   scans: [],
   latestScan: null,
   report: null,
+  remediationItems: savedQueue(),
+  remediationPlans: {},
+  remediationLoading: {},
+  remediationError: null,
+  remediationHistory: [],
   query: '',
   vulnerabilityQuery: '',
   vulnerabilitySeverity: '',
