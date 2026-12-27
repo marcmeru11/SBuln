@@ -1,6 +1,6 @@
 use crate::{
     adapters::{
-        linux::dpkg::DpkgDiscovery,
+        platform::CurrentDiscovery,
         storage::sqlite_history::SqliteHistoryStore,
         vulnerabilities::{cisa_kev::CisaKevEnricher, nvd::NvdEnricher, osv::OsvSource},
     },
@@ -19,7 +19,7 @@ pub fn run_inventory(args: &[String]) -> Result<(), i32> {
         eprintln!("{error}");
         1
     })?;
-    let scan = inventory::scan(&DpkgDiscovery, &history).map_err(|error| {
+    let scan = inventory::scan(&CurrentDiscovery::default(), &history).map_err(|error| {
         eprintln!("Error: {error}");
         1
     })?;
@@ -88,7 +88,7 @@ pub fn print_history() -> Result<(), i32> {
 
 pub fn analyze_vulnerabilities(json: bool) -> Result<(), i32> {
     use crate::core::services::vulnerability_analysis;
-    let packages = inventory::discover(&DpkgDiscovery).map_err(|error| {
+    let packages = inventory::discover(&CurrentDiscovery::default()).map_err(|error| {
         eprintln!("{error}");
         1
     })?;

@@ -907,12 +907,28 @@ impl ScanHistoryStore for SqliteHistoryStore {
 }
 
 fn database_path() -> Result<PathBuf, String> {
-    if let Some(data_dir) = std::env::var_os("XDG_DATA_HOME") {
-        return Ok(PathBuf::from(data_dir).join("sbuln/inventory.sqlite3"));
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("APPDATA"))
+            .ok_or_else(|| "No se pudo localizar AppData de Windows".to_string())?;
+        return Ok(PathBuf::from(base).join("SBuln/inventory.sqlite3"));
     }
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| "No se pudo localizar la carpeta de usuario".to_string())?;
-    Ok(PathBuf::from(home).join(".local/share/sbuln/inventory.sqlite3"))
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| "No se pudo localizar la carpeta de usuario".to_string())?;
+        return Ok(PathBuf::from(home).join("Library/Application Support/SBuln/inventory.sqlite3"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(data_dir) = std::env::var_os("XDG_DATA_HOME") {
+            return Ok(PathBuf::from(data_dir).join("sbuln/inventory.sqlite3"));
+        }
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| "No se pudo localizar la carpeta de usuario".to_string())?;
+        Ok(PathBuf::from(home).join(".local/share/sbuln/inventory.sqlite3"))
+    }
 }
 
 fn db_error(error: rusqlite::Error) -> String {

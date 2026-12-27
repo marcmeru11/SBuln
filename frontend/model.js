@@ -4,6 +4,7 @@ const saved = key => {
 
 export const model = {
   packages: [],
+  platformInfo: null,
   scans: [],
   latestScan: null,
   report: null,

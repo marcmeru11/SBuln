@@ -1,8 +1,8 @@
 # SBuln
 
-SBuln es una herramienta local para inventariar paquetes instalados y relacionarlos con vulnerabilidades conocidas. Combina una CLI y una aplicación de escritorio Tauri sobre un núcleo Rust compartido. El estado actual está centrado en Debian, Ubuntu y distribuciones derivadas compatibles con `dpkg`.
+SBuln es una herramienta local para inventariar software instalado y relacionarlo con vulnerabilidades conocidas. Combina una CLI y una aplicación de escritorio Tauri sobre un núcleo Rust compartido. Linux Debian/Ubuntu ofrece el flujo completo actual; Windows ya tiene un adaptador inicial de inventario para Registry y AppX/MSIX.
 
-El proyecto sigue la dirección definida en el documento de alcance VulnScope Project Overview & Technical Scope: detectar software, mostrar hallazgos rastreables y facilitar su comprensión. La versión actual es **0.3.1**. La rama 0.3 añade evaluación y aplicación controlada de actualizaciones en Linux Debian/Ubuntu; la versión 0.3.1 incorpora la actualización de seguridad en lote, una autorización PolicyKit por lote y la sincronización de inventario, vulnerabilidades y cola de remediación después de instalar. Windows sigue previsto para el hito 0.4.
+El proyecto sigue la dirección definida en el documento de alcance VulnScope Project Overview & Technical Scope: detectar software, mostrar hallazgos rastreables y facilitar su comprensión. La versión actual es **0.3.1**. La rama 0.3 añade evaluación y aplicación controlada de actualizaciones en Linux Debian/Ubuntu; la versión 0.3.1 incorpora la actualización de seguridad en lote, una autorización PolicyKit por lote y la sincronización de inventario, vulnerabilidades y cola de remediación después de instalar. El trabajo multiplataforma de 0.4 separa adaptadores de inventario, almacenamiento y operaciones por sistema.
 
 ## Estado del proyecto
 
@@ -12,7 +12,8 @@ Los checks de este README indican implementación visible en el repositorio; no 
 
 ## Funciones disponibles
 
-- Descubre paquetes binarios instalados mediante `dpkg-query` y guarda nombre, versión, ecosistema e identidad PURL cuando puede determinarla.
+- Descubre paquetes binarios Linux mediante `dpkg-query` y guarda nombre, versión, ecosistema e identidad PURL cuando puede determinarla.
+- En Windows descubre aplicaciones clásicas desde las claves Registry Uninstall de usuario y equipo y aplicaciones AppX/MSIX del usuario actual; las conserva con fabricante y ruta cuando están disponibles.
 - Detecta Debian, Ubuntu y derivados declarados con `ID` o `ID_LIKE` en `/etc/os-release`.
 - Consulta OSV por paquetes fuente y enriquece los hallazgos con CVSS de NVD e información de explotación de CISA KEV.
 - Presenta vulnerabilidades agrupadas por paquete, con severidad, CVSS, referencias, CVE reconocible y estado de explotación.
@@ -20,7 +21,7 @@ Los checks de este README indican implementación visible en el repositorio; no 
 - Mantiene historial de inventarios, incluidos paquetes añadidos, eliminados y versiones cambiadas; muestra hasta 30 escaneos.
 - Guarda informes e inventarios localmente en SQLite cifrado con SQLCipher. La clave se conserva en Secret Service del escritorio, no junto a la base.
 - Incluye CLI para inventario, historial y análisis, con salida JSON para inventario y análisis.
-- Ofrece interfaz de escritorio Tauri con idioma español/inglés y tema claro/oscuro.
+- Ofrece interfaz de escritorio Tauri con idioma español/inglés y tema claro/oscuro; muestra y habilita funciones según las capacidades del adaptador de plataforma.
 - Conecta hallazgos con una cola de planes de remediación y consulta el detalle actual del aviso OSV.
 - Compara versión corregida y candidata Debian, simula apt y bloquea planes sin evidencia o que propongan quitar paquetes.
 - Permite aplicar la versión candidata tras confirmación de SBuln y autorización PolicyKit; reanaliza y muestra historial local de ejecuciones.
@@ -72,11 +73,16 @@ Los checks de este README indican implementación visible en el repositorio; no 
 - [x] Usar registros de paquetes Debian/Ubuntu de OSV para rangos afectados y correcciones propias de la distribución.
 - [x] Mostrar una pestaña independiente de limpieza con la lista y simulación completa de `apt autoremove`; aplicar solo tras revisión y autorización PolicyKit.
 
-### 0.4 — Multiplataforma y distribución · Pendiente
+### 0.4 — Multiplataforma y distribución · En curso
 
-- [ ] Añadir adaptador de inventario para Windows (Registry, AppX/MSIX y fuentes acordadas).
+- [x] Añadir adaptador Windows para Registry Uninstall y AppX/MSIX.
+- [x] Usar rutas de datos y logs específicas por plataforma y un almacén nativo de credenciales para SQLCipher.
+- [x] Preparar empaquetado de Windows MSI y NSIS y mostrar solo las acciones que el adaptador puede ejecutar.
+- [ ] Añadir asociación de vulnerabilidades de Windows basada en identidad verificable (CPE/NVD y ecosistemas de componentes compatibles); no inferir que una app está limpia cuando OSV no tiene un PURL compatible.
+- [ ] Añadir evaluación, simulación y actualización segura de aplicaciones compatibles mediante WinGet. WinGet deberá distinguir aplicaciones registradas de paquetes con identidad WinGet y revalidar el plan antes de ejecutar.
+- [ ] Añadir un método de limpieza de Windows basado en evidencia de dependencias; no usar una limpieza genérica que pueda retirar aplicaciones necesarias.
 - [ ] Ampliar Linux a RPM, pacman, Flatpak y Snap.
-- [ ] Añadir iconos de aplicaciones y paquetes.
+- [ ] Añadir extracción de iconos de ejecutables y AppX/MSIX.
 - [ ] Publicar y verificar instaladores y binarios para las plataformas objetivo.
 - [ ] Añadir checksums y firma de artefactos cuando la distribución lo permita.
 
@@ -89,15 +95,15 @@ Los checks de este README indican implementación visible en el repositorio; no 
 
 ## Arquitectura actual
 
-La CLI y la interfaz de escritorio usan servicios y modelos del mismo núcleo Rust. Las interfaces invocan adaptadores de plataforma y almacenamiento; la lógica de inventario y análisis no depende del frontend.
+La CLI y la interfaz de escritorio usan servicios y modelos del mismo núcleo Rust. Las interfaces invocan adaptadores de plataforma y almacenamiento; la lógica de inventario y análisis no depende del frontend. `PlatformAdapter` combina `SoftwareDiscovery` con metadatos de capacidades, y `CurrentDiscovery` selecciona la implementación nativa durante la compilación. Hoy las operaciones de paquetes siguen implementadas solo para apt; cada backend futuro debe proporcionar sus propias operaciones de evaluación, simulación y ejecución antes de habilitar sus acciones en la interfaz.
 
 ```text
 CLI ───────────────┐
-                   ├── Core Rust ── Linux/dpkg
-Desktop (Tauri) ───┘       │        OSV / NVD / CISA KEV
-                           ├── Remediation (OSV + apt + PolicyKit)
-                           ├── Security updates (full scan + apt simulations)
-                           └── SQLite + SQLCipher
+                   ├── Core Rust ── Platform adapters
+Desktop (Tauri) ───┘       ├── Linux: dpkg, apt, PolicyKit
+                           ├── Windows: Registry + AppX/MSIX inventory
+                           ├── OSV / NVD / CISA KEV
+                           └── SQLite + SQLCipher + native credential store
 ```
 
 La estructura está organizada como módulos dentro de un crate para mantener el prototipo sencillo. El PDF propone React + TypeScript y una separación potencial en crates; la aplicación actual usa JavaScript, HTML y CSS sin React ni TypeScript, y todavía no necesita dividir el código en múltiples crates.
@@ -112,10 +118,11 @@ La estructura está organizada como módulos dentro de un crate para mantener el
 ## Requisitos
 
 - Rust y Cargo (edición 2024).
-- Linux Debian/Ubuntu o derivado compatible con `dpkg-query` para el inventario actual.
+- Linux Debian/Ubuntu o derivado compatible con `dpkg-query`, o Windows con PowerShell para el inventario Registry/AppX.
 - Conexión a Internet para consultar OSV, NVD y CISA KEV.
 - Secret Service del escritorio disponible y desbloqueado para abrir la base cifrada.
 - Para aplicar una remediación 0.3: `apt-get`, `apt-cache`, `dpkg-query` y `pkexec` con PolicyKit en la sesión de escritorio. Sin esos componentes, el análisis y la vista de planes siguen disponibles, pero no la ejecución.
+- El análisis OSV requiere identidades PURL de ecosistemas compatibles. Los registros Registry/AppX de Windows todavía no tienen un mapeo fiable a avisos; SBuln informa cuántos elementos omitió y no los presenta como software sin vulnerabilidades. En Windows las pestañas de remediación, actualización y limpieza permanecen ocultas hasta completar proveedores seguros.
 - Para compilar la aplicación Tauri en Debian 12 / Ubuntu 24.04 o posterior, instala las dependencias de sistema:
 
 ```sh
@@ -124,6 +131,8 @@ sudo apt install pkg-config libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
   libayatana-appindicator3-dev librsvg2-dev
 cargo install tauri-cli --version 2.13.1 --locked
 ```
+
+- Para compilar Windows, instala Rust/Cargo, Microsoft C++ Build Tools, WebView2 y Tauri CLI. Ejecuta `.\scripts\build-windows.ps1` desde PowerShell; el perfil genera MSI y NSIS en `target/release/bundle/`. El workflow de CI compila y ejecuta las pruebas en Linux y Windows.
 
 ## Uso
 
@@ -149,6 +158,9 @@ cargo run -- check-osv
 cargo tauri dev
 # Alternativa para entornos con variables GTK heredadas
 ./scripts/dev-linux.sh
+
+# Compilar MSI y NSIS desde una consola PowerShell en Windows
+.\scripts\build-windows.ps1
 ```
 
 `cargo run -- inventory --json` y `cargo run -- analyze --json` escriben JSON en stdout; los mensajes de estado pueden aparecer en stderr. `check-osv` necesita conexión a Internet y valida una coincidencia conocida de OpenSSL Debian.
@@ -165,7 +177,9 @@ Los diagnósticos se escriben en `$XDG_STATE_HOME/sbuln/sbuln.log`, o en `~/.loc
 
 ## Limitaciones conocidas
 
-- Solo hay descubrimiento de paquetes Debian/Ubuntu mediante `dpkg`; aplicaciones instaladas fuera de ese gestor no forman parte del inventario.
+- En Linux solo hay descubrimiento de paquetes Debian/Ubuntu mediante `dpkg`; aplicaciones instaladas fuera de ese gestor no forman parte del inventario.
+- El inventario Windows cubre claves estándar Uninstall de HKLM/HKCU y paquetes AppX/MSIX del usuario actual; todavía no enumera Winget como fuente independiente ni todos los contextos de usuario del equipo.
+- Vulnerabilidades, remediación, actualizaciones de seguridad y limpieza con acciones autorizadas siguen disponibles únicamente en Linux Debian/Ubuntu. En Windows el análisis OSV omite entradas sin PURL y deja constancia de ello; no equivale a un resultado limpio.
 - No hay adaptador Windows ni soporte para RPM, pacman, Flatpak o Snap.
 - La asociación de vulnerabilidades depende de la identidad PURL disponible y de los datos publicados por OSV. No se debe interpretar la ausencia de hallazgos como una garantía de que un paquete sea seguro.
 - NVD y KEV enriquecen coincidencias encontradas por OSV; no son motores de descubrimiento independientes en esta versión.

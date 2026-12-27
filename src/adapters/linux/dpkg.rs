@@ -6,6 +6,17 @@ use crate::core::{
     model::installed_software::InstalledSoftware, ports::software_discovery::SoftwareDiscovery,
 };
 
+impl crate::adapters::platform::PlatformAdapter for DpkgDiscovery {
+    fn info(&self) -> crate::adapters::platform::PlatformInfo {
+        crate::adapters::platform::PlatformInfo {
+            label: "Linux · dpkg",
+            inventory_source: "dpkg",
+            package_updates: true,
+            cleanup: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DpkgDiscovery;
 

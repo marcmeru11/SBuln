@@ -26,7 +26,7 @@
       <main class="main-area">
         <header class="topbar">
           <div class="crumb"><span>SBuln</span><span class="slash">/</span><strong id="breadcrumb">Inventario</strong></div>
-          <div class="top-actions"><span class="system-pill"><span class="status-dot"></span>Linux · dpkg</span></div>
+          <div class="top-actions"><span class="system-pill"><span class="status-dot"></span><span id="system-label">Detecting platform…</span></span></div>
         </header>
 
         <section id="inventory-page" class="page">
@@ -35,7 +35,7 @@
             <button id="refresh" class="button primary" type="button"><span aria-hidden="true">↻</span><span data-i18n="refresh">Actualizar</span></button>
           </div>
           <div class="overview-row">
-            <div class="metric"><span class="metric-label" data-i18n="installedPackages">PAQUETES INSTALADOS</span><strong id="total">—</strong><span class="metric-note">dpkg</span></div>
+            <div class="metric"><span class="metric-label" data-i18n="installedPackages">PAQUETES INSTALADOS</span><strong id="total">—</strong><span id="inventory-source" class="metric-note">—</span></div>
             <div class="metric"><span class="metric-label" data-i18n="scanState">ESTADO</span><strong id="state">Cargando</strong><span id="time" class="metric-note">Consultando paquetes</span></div>
           </div>
           <section class="surface inventory-surface">

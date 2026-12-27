@@ -41,6 +41,8 @@ export const controller = {
       view.el('refresh').disabled = true;
       const invoke = window.__TAURI__?.core?.invoke;
       if (typeof invoke !== 'function') throw new Error(view.t('ipcError'));
+      model.platformInfo = await withTimeout(invoke('get_platform_info'));
+      view.renderPlatform();
       model.packages = await withTimeout(invoke('get_software'));
       try {
         const history = await withTimeout(invoke('get_scan_history'));
@@ -640,6 +642,9 @@ export const controller = {
   },
 
   setTab(tab) {
+    if (tab === 'remediation' && model.platformInfo && !model.platformInfo.packageUpdates) return;
+    if (tab === 'security-updates' && model.platformInfo && !model.platformInfo.packageUpdates) return;
+    if (tab === 'cleanup' && model.platformInfo && !model.platformInfo.cleanup) return;
     model.activeTab = tab;
     view.renderNavigation();
   },
@@ -724,7 +729,7 @@ export const controller = {
     view.el('cleanup-next').addEventListener('click', () => { model.cleanupPage += 1; view.renderCleanup(); });
     this.loadInventory().then(async () => {
       await this.loadFindings(1, model.vulnerabilityQuery);
-      await this.restoreSecurityUpdateCheckpoint();
+      if (model.platformInfo?.packageUpdates) await this.restoreSecurityUpdateCheckpoint();
     });
     this.loadRemediationHistory();
     this.loadRemediationQueue();

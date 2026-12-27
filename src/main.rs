@@ -6,8 +6,16 @@ mod interfaces;
 use std::{env, process};
 
 fn usage() {
+    #[cfg(target_os = "linux")]
+    let platform = "Linux (Debian/Ubuntu)";
+    #[cfg(windows)]
+    let platform = "Windows";
+    #[cfg(target_os = "macos")]
+    let platform = "macOS";
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    let platform = "plataforma actual";
     eprintln!(
-        "SBuln · inventario Linux (Ubuntu/Debian)\n\nUso:\n  SBuln                 Abre la interfaz de escritorio Tauri\n  SBuln inventory [--json] [--search TEXTO]\n  SBuln history          Muestra el historial de escaneos\n  SBuln analyze [--json] Consulta OSV, NVD y CISA KEV\n  SBuln check-osv        Comprueba OSV con una versión vulnerable conocida\n  SBuln --help"
+        "SBuln · inventario para {platform}\n\nUso:\n  SBuln                 Abre la interfaz de escritorio Tauri\n  SBuln inventory [--json] [--search TEXTO]\n  SBuln history          Muestra el historial de escaneos\n  SBuln analyze [--json] Consulta OSV, NVD y CISA KEV\n  SBuln check-osv        Comprueba OSV con una versión vulnerable conocida\n  SBuln --help"
     );
 }
 

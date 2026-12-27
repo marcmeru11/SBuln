@@ -35,10 +35,26 @@ fn write(level: &str, message: &str) {
 }
 
 fn log_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
-        return Some(PathBuf::from(path).join("sbuln/sbuln.log"));
+    #[cfg(windows)]
+    {
+        return std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("APPDATA"))
+            .map(PathBuf::from)
+            .map(|base| base.join("SBuln/Logs/sbuln.log"));
     }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .map(|home| home.join(".local/state/sbuln/sbuln.log"))
+    #[cfg(target_os = "macos")]
+    {
+        return std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| home.join("Library/Logs/SBuln/sbuln.log"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
+            return Some(PathBuf::from(path).join("sbuln/sbuln.log"));
+        }
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| home.join(".local/state/sbuln/sbuln.log"))
+    }
 }

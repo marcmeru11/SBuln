@@ -12,7 +12,6 @@ use crate::core::{
         remediation::{CleanupPlan, PackageRemediationPlan, RemediationFindingStatus},
     },
     ports::vulnerability_sources::VulnerabilitySource,
-    services::inventory,
 };
 
 pub fn prepare_package_plan(
@@ -162,6 +161,9 @@ pub fn prepare_package_plan(
 }
 
 pub fn prepare_cleanup_plan() -> Result<CleanupPlan, String> {
+    if !cfg!(target_os = "linux") {
+        return Err("La limpieza de paquetes todavía no está disponible en esta plataforma".into());
+    }
     let output = Command::new("apt-get")
         .args(["--simulate", "autoremove"])
         .output()
@@ -195,6 +197,9 @@ pub fn prepare_cleanup_plan() -> Result<CleanupPlan, String> {
 }
 
 pub fn execute_cleanup(approved_simulation: &str) -> Result<(i32, String), String> {
+    if !cfg!(target_os = "linux") {
+        return Err("La limpieza de paquetes todavía no está disponible en esta plataforma".into());
+    }
     if approved_simulation.chars().count() > 16_100 {
         return Err("La simulación de limpieza no es válida; vuelve a evaluarla".into());
     }
@@ -217,6 +222,11 @@ pub fn execute_upgrade(
     approved_simulation: &str,
     approved_installed: &str,
 ) -> Result<(i32, String), String> {
+    if !cfg!(target_os = "linux") {
+        return Err(
+            "La actualización de paquetes todavía no está disponible en esta plataforma".into(),
+        );
+    }
     if !valid_package_name(package_name) || !valid_deb_version(approved_candidate) {
         return Err("Nombre de paquete o versión no válidos".into());
     }
@@ -284,6 +294,11 @@ pub fn execute_upgrade(
 }
 
 pub fn simulate_update_batch(package_specs: &[String]) -> Result<(String, bool), String> {
+    if !cfg!(target_os = "linux") {
+        return Err(
+            "Las actualizaciones por lote todavía no están disponibles en esta plataforma".into(),
+        );
+    }
     if package_specs.is_empty() || package_specs.len() > 2000 {
         return Err("El lote de paquetes no es válido".into());
     }
@@ -572,7 +587,7 @@ fn valid_deb_version(value: &str) -> bool {
 }
 
 pub fn current_packages() -> Result<Vec<InstalledSoftware>, String> {
-    inventory::discover(&crate::adapters::linux::dpkg::DpkgDiscovery)
+    crate::adapters::platform::discover()
 }
 
 #[cfg(test)]

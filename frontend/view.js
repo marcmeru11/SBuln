@@ -97,6 +97,21 @@ export const view = {
   el: id => document.getElementById(id),
   t: key => text[model.preferences.language][key] ?? extraText[model.preferences.language][key] ?? key,
 
+  renderPlatform() {
+    const info = model.platformInfo;
+    if (!info) return;
+    this.el('system-label').textContent = info.label;
+    this.el('inventory-source').textContent = info.inventorySource;
+    this.el('nav-remediation').hidden = !info.packageUpdates;
+    this.el('nav-security-updates').hidden = !info.packageUpdates;
+    this.el('nav-cleanup').hidden = !info.cleanup;
+    if (!info.packageUpdates && ['remediation', 'security-updates'].includes(model.activeTab)) {
+      model.activeTab = 'inventory';
+    }
+    if (!info.cleanup && model.activeTab === 'cleanup') model.activeTab = 'inventory';
+    this.renderNavigation();
+  },
+
   severitySummary(items) {
     const counts = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
     for (const item of items) {
@@ -142,6 +157,11 @@ export const view = {
   },
 
   renderNavigation() {
+    if (model.platformInfo) {
+      this.el('nav-remediation').hidden = !model.platformInfo.packageUpdates;
+      this.el('nav-security-updates').hidden = !model.platformInfo.packageUpdates;
+      this.el('nav-cleanup').hidden = !model.platformInfo.cleanup;
+    }
     const vulnerabilityTab = model.activeTab === 'vulnerabilities';
     const remediationTab = model.activeTab === 'remediation';
     const securityUpdatesTab = model.activeTab === 'security-updates';

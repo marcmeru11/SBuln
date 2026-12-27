@@ -4,7 +4,7 @@ use tauri::State;
 
 use crate::{
     adapters::{
-        linux::dpkg::DpkgDiscovery,
+        platform::{self, CurrentDiscovery, PlatformInfo},
         storage::sqlite_history::SqliteHistoryStore,
         vulnerabilities::{cisa_kev::CisaKevEnricher, nvd::NvdEnricher, osv::OsvSource},
     },
@@ -31,7 +31,7 @@ async fn storage_ready(storage: &StorageState) -> Result<SqliteHistoryStore, Str
 }
 
 #[tauri::command]
-fn get_software(discovery: State<'_, DpkgDiscovery>) -> Result<Vec<InstalledSoftware>, String> {
+fn get_software(discovery: State<'_, CurrentDiscovery>) -> Result<Vec<InstalledSoftware>, String> {
     let started = std::time::Instant::now();
     crate::diagnostics::info("IPC get_software: inicio de descubrimiento dpkg");
     let result = inventory::discover(&*discovery);
@@ -47,6 +47,11 @@ fn get_software(discovery: State<'_, DpkgDiscovery>) -> Result<Vec<InstalledSoft
         )),
     }
     result
+}
+
+#[tauri::command]
+fn get_platform_info() -> PlatformInfo {
+    platform::info()
 }
 
 #[tauri::command]
@@ -70,7 +75,7 @@ async fn analyze_vulnerabilities(
     tauri::async_runtime::spawn_blocking(move || {
         crate::diagnostics::info("Análisis iniciado en hilo de trabajo");
         let result = (|| {
-            let packages = inventory::discover(&DpkgDiscovery)?;
+            let packages = inventory::discover(&CurrentDiscovery::default())?;
             let osv = OsvSource;
             let nvd = NvdEnricher;
             let kev = CisaKevEnricher;
@@ -422,6 +427,12 @@ async fn execute_remediation(
 fn prepare_security_update_batch(
     approvals: &[SecurityUpdateApproval],
 ) -> Result<SecurityUpdateBatchPreview, String> {
+    if !cfg!(target_os = "linux") {
+        return Err(
+            "Las actualizaciones de seguridad todavía no están disponibles en esta plataforma"
+                .into(),
+        );
+    }
     if approvals.len() > 2000 {
         return Err("El lote supera el máximo de 2000 paquetes".into());
     }
@@ -602,9 +613,18 @@ fn open_osv_vulnerability(vulnerability_id: String) -> Result<(), String> {
         return Err("Identificador de vulnerabilidad no válido".into());
     }
     let url = format!("https://osv.dev/vulnerability/{vulnerability_id}");
-    std::process::Command::new("xdg-open")
-        .arg(url)
-        .spawn()
+    #[cfg(target_os = "linux")]
+    let result = std::process::Command::new("xdg-open").arg(&url).spawn();
+    #[cfg(windows)]
+    let result = std::process::Command::new("cmd.exe")
+        .args(["/C", "start", "", &url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    return Err("Abrir enlaces no está implementado para esta plataforma".into());
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+    result
         .map(|_| ())
         .map_err(|error| format!("No se pudo abrir OSV en el navegador: {error}"))
 }
@@ -613,7 +633,7 @@ pub fn run() {
     let storage: StorageState = Arc::new(tokio::sync::OnceCell::new());
     let storage_for_setup = Arc::clone(&storage);
     tauri::Builder::default()
-        .manage(DpkgDiscovery)
+        .manage(CurrentDiscovery::default())
         .manage(storage)
         .setup(move |_| {
             tauri::async_runtime::spawn(async move {
@@ -634,6 +654,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_software,
+            get_platform_info,
             get_scan_history,
             analyze_vulnerabilities,
             get_vulnerability_findings_page,

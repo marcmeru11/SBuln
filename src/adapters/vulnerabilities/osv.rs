@@ -45,15 +45,19 @@ impl VulnerabilitySource for OsvSource {
             packages.len()
         ));
         let result = (|| {
+            // OSV only receives packages with a real, ecosystem-specific PURL.
+            // Windows registry/AppX records do not have one, and fabricating a
+            // generic coordinate would create misleading vulnerability matches.
             let identified = packages
                 .iter()
                 .filter(|package| package.package_url.is_some())
-                .count();
-            if identified != packages.len() {
-                return Err(format!(
-                    "Análisis incompleto: OSV puede identificar {identified} de {} paquetes. Se requiere Debian, Ubuntu o un derivado con ID_LIKE válido y PURL para cada paquete.",
+                .collect::<Vec<_>>();
+            if identified.is_empty() {
+                crate::diagnostics::info(format!(
+                    "OSV: {} paquetes omitidos porque no tienen PURL compatible",
                     packages.len()
                 ));
+                return Ok(Vec::new());
             }
             let client = Client::builder()
                 .timeout(std::time::Duration::from_secs(45))
@@ -61,7 +65,7 @@ impl VulnerabilitySource for OsvSource {
                 .build()
                 .map_err(|error| error.to_string())?;
             let mut associations: HashMap<String, Vec<String>> = HashMap::new();
-            let chunks = packages.chunks(500);
+            let chunks = identified.chunks(500);
             let chunk_count = chunks.len();
             for (chunk_index, chunk) in chunks.enumerate() {
                 crate::diagnostics::info(format!(
@@ -245,6 +249,7 @@ fn record_vulnerabilities(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ports::vulnerability_sources::VulnerabilitySource;
 
     #[test]
     fn normalizes_cve_aliases_and_ignores_non_cve_ids() {
@@ -269,5 +274,19 @@ mod tests {
             &[VulnerabilityId { id: "OSV-1".into() }],
         );
         assert_eq!(map.get("OSV-1").unwrap(), &["dpkg:a"]);
+    }
+
+    #[test]
+    fn skips_packages_without_a_supported_package_url_without_claiming_findings() {
+        let package = InstalledSoftware {
+            id: "windows:registry:machine:demo".into(),
+            name: "Demo application".into(),
+            version: "1.0".into(),
+            vendor: Some("Example".into()),
+            ecosystem: Some("windows-registry".into()),
+            install_path: None,
+            package_url: None,
+        };
+        assert!(OsvSource.query(&[package]).unwrap().is_empty());
     }
 }
