@@ -14,6 +14,7 @@ use crate::core::{
     model::{
         installed_software::InstalledSoftware,
         remediation::RemediationActionRecord,
+        remediation::SecurityUpdateCheckpoint,
         scan::ScanSummary,
         scan_history::ScanHistory,
         vulnerability::{
@@ -36,6 +37,60 @@ impl Clone for SqliteHistoryStore {
 }
 
 impl SqliteHistoryStore {
+    pub fn save_security_update_checkpoint(&self, payload: &str) -> Result<(), String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        connection.execute(
+            "INSERT INTO security_update_checkpoint (id, saved_at, payload) VALUES (1, unixepoch(), ?1)
+             ON CONFLICT(id) DO UPDATE SET saved_at=excluded.saved_at, payload=excluded.payload",
+            [payload],
+        ).map_err(db_error)?;
+        Ok(())
+    }
+
+    pub fn get_security_update_checkpoint(
+        &self,
+    ) -> Result<Option<SecurityUpdateCheckpoint>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        connection
+            .query_row(
+                "SELECT saved_at, payload FROM security_update_checkpoint WHERE id=1",
+                [],
+                |row| {
+                    Ok(SecurityUpdateCheckpoint {
+                        saved_at: row.get(0)?,
+                        payload: row.get(1)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    pub fn latest_vulnerable_package_ids(&self) -> Result<Vec<String>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "La conexión SQLite quedó bloqueada".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT DISTINCT package_id FROM analysis_findings
+             WHERE report_id=(SELECT id FROM analysis_reports ORDER BY id DESC LIMIT 1)
+             ORDER BY package_id",
+            )
+            .map_err(db_error)?;
+        statement
+            .query_map([], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<String>, _>>()
+            .map_err(db_error)
+    }
+
     pub fn remediation_queue(&self) -> Result<Vec<VulnerabilityFinding>, String> {
         let connection = self
             .connection
@@ -375,6 +430,11 @@ impl SqliteHistoryStore {
                finding_json TEXT NOT NULL,
                added_at INTEGER NOT NULL,
                PRIMARY KEY(package_id, vulnerability_id)
+             );
+             CREATE TABLE IF NOT EXISTS security_update_checkpoint (
+               id INTEGER PRIMARY KEY CHECK(id=1),
+               saved_at INTEGER NOT NULL,
+               payload TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC);",
             )
@@ -865,7 +925,7 @@ mod tests {
 
     fn test_store() -> SqliteHistoryStore {
         let connection = Connection::open_in_memory().unwrap();
-        connection.execute_batch("CREATE TABLE analysis_reports (id INTEGER PRIMARY KEY, scanned_at INTEGER, report_json TEXT); CREATE TABLE analysis_findings (report_id INTEGER, ordinal INTEGER, package_id TEXT, vulnerability_id TEXT, aliases_json TEXT, summary TEXT, severity TEXT, severity_rank INTEGER, cvss_score REAL, reference TEXT, source TEXT, known_exploited INTEGER, kev_date_added TEXT); CREATE TABLE remediation_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, package_name TEXT, vulnerability_id TEXT, fixed_version TEXT, success INTEGER, output TEXT); CREATE TABLE remediation_queue (package_id TEXT NOT NULL, vulnerability_id TEXT NOT NULL, finding_json TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY(package_id, vulnerability_id));").unwrap();
+        connection.execute_batch("CREATE TABLE analysis_reports (id INTEGER PRIMARY KEY, scanned_at INTEGER, report_json TEXT); CREATE TABLE analysis_findings (report_id INTEGER, ordinal INTEGER, package_id TEXT, vulnerability_id TEXT, aliases_json TEXT, summary TEXT, severity TEXT, severity_rank INTEGER, cvss_score REAL, reference TEXT, source TEXT, known_exploited INTEGER, kev_date_added TEXT); CREATE TABLE remediation_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, package_name TEXT, vulnerability_id TEXT, fixed_version TEXT, success INTEGER, output TEXT); CREATE TABLE remediation_queue (package_id TEXT NOT NULL, vulnerability_id TEXT NOT NULL, finding_json TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY(package_id, vulnerability_id)); CREATE TABLE security_update_checkpoint (id INTEGER PRIMARY KEY CHECK(id=1), saved_at INTEGER NOT NULL, payload TEXT NOT NULL);").unwrap();
         connection
             .execute(
                 "INSERT INTO analysis_reports VALUES (1, 10, '{\"scanned_at\":10,\"findings\":[],\"total_findings\":2,\"sources\":[]}')",
@@ -884,6 +944,37 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].vulnerability_id, "OSV-1");
         assert_eq!(findings[0].aliases, ["CVE-2024-1111"]);
+    }
+
+    #[test]
+    fn vulnerable_package_list_is_unique_and_uses_latest_report() {
+        let store = test_store();
+        assert_eq!(
+            store.latest_vulnerable_package_ids().unwrap(),
+            ["dpkg:a", "dpkg:b"]
+        );
+    }
+
+    #[test]
+    fn security_update_checkpoint_is_persisted_and_replaced() {
+        let store = test_store();
+        assert!(store.get_security_update_checkpoint().unwrap().is_none());
+        store
+            .save_security_update_checkpoint("{\"plans\":[]}")
+            .unwrap();
+        let saved = store.get_security_update_checkpoint().unwrap().unwrap();
+        assert_eq!(saved.payload, "{\"plans\":[]}");
+        store
+            .save_security_update_checkpoint("{\"plans\":[1]}")
+            .unwrap();
+        assert_eq!(
+            store
+                .get_security_update_checkpoint()
+                .unwrap()
+                .unwrap()
+                .payload,
+            "{\"plans\":[1]}"
+        );
     }
 
     #[test]

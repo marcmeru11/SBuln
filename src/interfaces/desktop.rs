@@ -11,6 +11,7 @@ use crate::{
     core::{
         model::remediation::{
             CleanupPlan, PackageRemediationPlan, RemediationActionRecord, RemediationResult,
+            SecurityUpdateApproval, SecurityUpdateBatchPreview, SecurityUpdateBatchResult,
         },
         model::vulnerability::VulnerabilityFindingsPage,
         model::{installed_software::InstalledSoftware, scan_history::ScanHistory},
@@ -134,7 +135,24 @@ async fn get_package_remediation_plan(
         if package.version != package_version {
             return Err("La versión instalada cambió desde el análisis; vuelve a analizar".into());
         }
-        remediation::prepare_package_plan(package, &vulnerability_ids)
+        crate::diagnostics::info(format!(
+            "IPC security update: evaluando {} ({} avisos)",
+            package.name,
+            vulnerability_ids.len()
+        ));
+        let started = std::time::Instant::now();
+        let result = remediation::prepare_package_plan(package, &vulnerability_ids, &OsvSource);
+        crate::diagnostics::info(format!(
+            "IPC security update: {} terminó en {} ms ({})",
+            package.name,
+            started.elapsed().as_millis(),
+            if result.is_ok() {
+                "plan preparado"
+            } else {
+                "error"
+            }
+        ));
+        result
     })
     .await
     .map_err(|error| format!("Falló el hilo de plan de reparación: {error}"))?
@@ -208,6 +226,51 @@ async fn get_package_vulnerability_findings(
 }
 
 #[tauri::command]
+async fn get_latest_package_vulnerability_findings(
+    storage: State<'_, StorageState>,
+    package_id: String,
+) -> Result<Vec<crate::core::model::vulnerability::VulnerabilityFinding>, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || history.latest_findings_for_package(&package_id))
+        .await
+        .map_err(|error| format!("Falló la carga de avisos del paquete: {error}"))?
+}
+
+#[tauri::command]
+async fn get_vulnerable_package_ids(
+    storage: State<'_, StorageState>,
+) -> Result<Vec<String>, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || history.latest_vulnerable_package_ids())
+        .await
+        .map_err(|error| format!("Falló la carga de paquetes vulnerables: {error}"))?
+}
+
+#[tauri::command]
+async fn get_security_update_checkpoint(
+    storage: State<'_, StorageState>,
+) -> Result<Option<crate::core::model::remediation::SecurityUpdateCheckpoint>, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || history.get_security_update_checkpoint())
+        .await
+        .map_err(|error| format!("Falló la lectura del progreso de actualizaciones: {error}"))?
+}
+
+#[tauri::command]
+async fn save_security_update_checkpoint(
+    storage: State<'_, StorageState>,
+    payload: String,
+) -> Result<(), String> {
+    if payload.len() > 250_000_000 {
+        return Err("El checkpoint de actualizaciones supera el límite permitido".into());
+    }
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || history.save_security_update_checkpoint(&payload))
+        .await
+        .map_err(|error| format!("Falló el guardado del progreso de actualizaciones: {error}"))?
+}
+
+#[tauri::command]
 async fn get_remediation_queue(
     storage: State<'_, StorageState>,
 ) -> Result<Vec<crate::core::model::vulnerability::VulnerabilityFinding>, String> {
@@ -265,10 +328,43 @@ async fn execute_remediation(
             .iter()
             .find(|item| item.id == package_id)
             .ok_or_else(|| "El paquete ya no aparece instalado".to_string())?;
-        if package.name != package_name || package.version != installed_version {
-            return Err("El inventario cambió desde que se aprobó el plan".into());
+        if package.name != package_name {
+            return Err("La identidad del paquete cambió desde que se aprobó el plan".into());
         }
-        let current_plan = remediation::prepare_package_plan(package, &vulnerability_ids)?;
+        if package.version != installed_version {
+            if !remediation::deb_version_at_least(&package.version, &candidate_version) {
+                return Err(format!(
+                    "La versión instalada de {package_name} cambió a {}, pero aún no alcanza la candidata aprobada {}; vuelve a evaluar el plan",
+                    package.version, candidate_version
+                ));
+            }
+            let output = format!(
+                "{package_name} ya quedó actualizado a {} durante una actualización anterior del lote.",
+                package.version
+            );
+            let history_error = covered_vulnerability_ids
+                .iter()
+                .map(|id| {
+                    history.record_remediation_action(
+                        &package_name,
+                        id,
+                        &candidate_version,
+                        true,
+                        &output,
+                    )
+                })
+                .find_map(Result::err);
+            return Ok(RemediationResult {
+                package_name,
+                exit_code: Some(0),
+                output,
+                success: true,
+                verification: None,
+                history_error,
+            });
+        }
+        let current_plan =
+            remediation::prepare_package_plan(package, &vulnerability_ids, &OsvSource)?;
         let mut current_covered = current_plan
             .covered_findings
             .iter()
@@ -279,18 +375,20 @@ async fn execute_remediation(
         approved_covered.sort();
         if !current_plan.can_apply
             || current_plan.candidate_version.as_deref() != Some(candidate_version.as_str())
-            || current_plan.simulation != simulation
             || current_covered != approved_covered
         {
-            return Err(
-                "La evidencia o la vista previa cambiaron; vuelve a evaluar el plan".into(),
-            );
+            return Err("La evidencia o la candidata cambiaron; vuelve a evaluar el plan".into());
+        }
+        if current_plan.simulation != simulation {
+            crate::diagnostics::info(format!(
+                "Actualización: la simulación de {package_name} cambió por el estado actual de apt; se usará la simulación revalidada"
+            ));
         }
         let (code, output) = remediation::execute_upgrade(
             &package_name,
             &candidate_version,
-            &simulation,
-            &installed_version,
+            &current_plan.simulation,
+            &package.version,
         )?;
         let success = code == 0;
         let history_error = current_plan
@@ -319,6 +417,178 @@ async fn execute_remediation(
     })
     .await
     .map_err(|error| format!("Falló el hilo de actualización: {error}"))?
+}
+
+fn prepare_security_update_batch(
+    approvals: &[SecurityUpdateApproval],
+) -> Result<SecurityUpdateBatchPreview, String> {
+    if approvals.len() > 2000 {
+        return Err("El lote supera el máximo de 2000 paquetes".into());
+    }
+    let packages = remediation::current_packages()?;
+    let mut pending = Vec::new();
+    let mut already_current = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for approval in approvals {
+        if !seen.insert(approval.package_id.as_str()) {
+            return Err(format!(
+                "El paquete {} está duplicado en el lote",
+                approval.package_name
+            ));
+        }
+        let package = packages
+            .iter()
+            .find(|package| package.id == approval.package_id)
+            .ok_or_else(|| format!("{} ya no está instalado", approval.package_name))?;
+        if package.name != approval.package_name {
+            return Err(format!(
+                "La identidad de {} cambió desde el análisis",
+                approval.package_name
+            ));
+        }
+        if remediation::deb_version_at_least(&package.version, &approval.candidate_version) {
+            already_current.push(approval.package_id.clone());
+            continue;
+        }
+        if !remediation::deb_version_at_least(&approval.candidate_version, &package.version) {
+            return Err(format!(
+                "La candidata de {} es anterior a la versión instalada",
+                approval.package_name
+            ));
+        }
+        pending.push(approval);
+    }
+    if pending.is_empty() {
+        return Ok(SecurityUpdateBatchPreview {
+            package_ids: Vec::new(),
+            already_current_package_ids: already_current,
+            simulation: String::new(),
+        });
+    }
+    let package_specs = pending
+        .iter()
+        .map(|approval| format!("{}={}", approval.package_name, approval.candidate_version))
+        .collect::<Vec<_>>();
+    let (simulation, ok) = remediation::simulate_update_batch(&package_specs)?;
+    if !ok || !remediation::update_batch_simulation_is_safe(&simulation, &package_specs) {
+        return Err(format!(
+            "La simulación conjunta de apt falló, es demasiado larga o propone retiradas. No se aplicará el lote.\n{}",
+            simulation
+        ));
+    }
+    Ok(SecurityUpdateBatchPreview {
+        package_ids: pending
+            .iter()
+            .map(|approval| approval.package_id.clone())
+            .collect(),
+        already_current_package_ids: already_current,
+        simulation,
+    })
+}
+
+#[tauri::command]
+async fn get_security_update_batch_preview(
+    approvals: Vec<SecurityUpdateApproval>,
+) -> Result<SecurityUpdateBatchPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || prepare_security_update_batch(&approvals))
+        .await
+        .map_err(|error| format!("Falló el hilo de simulación conjunta: {error}"))?
+}
+
+#[tauri::command]
+async fn execute_security_update_batch(
+    storage: State<'_, StorageState>,
+    approvals: Vec<SecurityUpdateApproval>,
+    approved_simulation: String,
+    approved_package_ids: Vec<String>,
+) -> Result<SecurityUpdateBatchResult, String> {
+    let history = storage_ready(&storage).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = prepare_security_update_batch(&approvals)?;
+        let mut current_ids = current.package_ids.clone();
+        let mut approved_ids = approved_package_ids;
+        current_ids.sort();
+        approved_ids.sort();
+        if current_ids != approved_ids || current.simulation != approved_simulation {
+            return Err(
+                "El estado de apt cambió desde la vista previa conjunta. Vuelve a revisar el lote"
+                    .into(),
+            );
+        }
+        let package_specs = approvals
+            .iter()
+            .filter(|approval| current.package_ids.contains(&approval.package_id))
+            .map(|approval| format!("{}={}", approval.package_name, approval.candidate_version))
+            .collect::<Vec<_>>();
+        let (exit_code, output) = if package_specs.is_empty() {
+            (
+                0,
+                "Todos los paquetes elegibles ya estaban actualizados por dependencias del lote."
+                    .into(),
+            )
+        } else {
+            crate::diagnostics::info(format!(
+                "Security update batch: solicitando una autorización para {} paquetes",
+                package_specs.len()
+            ));
+            let mut command = std::process::Command::new("pkexec");
+            command.args(["apt-get", "--yes", "install", "--only-upgrade", "--"]);
+            command.args(&package_specs);
+            let result = command.output().map_err(|error| {
+                format!("No se pudo iniciar el lote autorizado de apt: {error}")
+            })?;
+            let mut output = String::from_utf8_lossy(&result.stdout).into_owned();
+            output.push_str(&String::from_utf8_lossy(&result.stderr));
+            (result.status.code().unwrap_or(-1), output)
+        };
+        let after = remediation::current_packages()?;
+        let completed_package_ids = approvals
+            .iter()
+            .filter(|approval| {
+                current
+                    .already_current_package_ids
+                    .contains(&approval.package_id)
+                    || after.iter().any(|package| {
+                        package.id == approval.package_id
+                            && remediation::deb_version_at_least(
+                                &package.version,
+                                &approval.candidate_version,
+                            )
+                    })
+            })
+            .map(|approval| approval.package_id.clone())
+            .collect::<Vec<_>>();
+        let failed_package_ids = approvals
+            .iter()
+            .filter(|approval| !completed_package_ids.contains(&approval.package_id))
+            .map(|approval| approval.package_id.clone())
+            .collect::<Vec<_>>();
+        let history_error = approvals
+            .iter()
+            .filter(|approval| completed_package_ids.contains(&approval.package_id))
+            .flat_map(|approval| {
+                approval.covered_vulnerability_ids.iter().map(|id| {
+                    history.record_remediation_action(
+                        &approval.package_name,
+                        id,
+                        &approval.candidate_version,
+                        true,
+                        &output,
+                    )
+                })
+            })
+            .find_map(Result::err);
+        Ok(SecurityUpdateBatchResult {
+            exit_code,
+            output,
+            success: failed_package_ids.is_empty() && exit_code == 0,
+            completed_package_ids,
+            failed_package_ids,
+            history_error,
+        })
+    })
+    .await
+    .map_err(|error| format!("Falló el hilo del lote autorizado: {error}"))?
 }
 
 #[tauri::command]
@@ -373,11 +643,17 @@ pub fn run() {
             get_cleanup_plan,
             execute_cleanup,
             get_package_vulnerability_findings,
+            get_latest_package_vulnerability_findings,
+            get_vulnerable_package_ids,
+            get_security_update_checkpoint,
+            save_security_update_checkpoint,
             get_remediation_queue,
             import_remediation_findings,
             remove_remediation_package,
             clear_remediation_queue,
             execute_remediation,
+            get_security_update_batch_preview,
+            execute_security_update_batch,
             open_osv_vulnerability
         ])
         .run(tauri::generate_context!("tauri.conf.json"))

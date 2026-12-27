@@ -408,6 +408,237 @@ export const controller = {
     }
   },
 
+  async saveSecurityUpdateCheckpoint() {
+    const payload = {
+      version: 1,
+      reportScannedAt: model.report?.scanned_at ?? null,
+      packageIds: model.securityUpdatePackageIds,
+      plans: model.securityUpdatePlans.map(item => ({
+        packageId: item.packageId,
+        name: item.name,
+        installedVersion: item.installedVersion,
+        findingCount: item.findingCount ?? item.findings?.length ?? 0,
+        plan: item.plan ? {
+          package_id: item.plan.package_id,
+          package_name: item.plan.package_name,
+          installed_version: item.plan.installed_version,
+          candidate_version: item.plan.candidate_version,
+          update_available: item.plan.update_available,
+          can_apply: item.plan.can_apply,
+          simulation: item.plan.can_apply && item.plan.simulation.length <= 8_000 ? item.plan.simulation : '',
+          covered_findings: item.plan.can_apply ? item.plan.covered_findings.map(finding => ({
+            vulnerability_id: finding.vulnerability_id,
+            fixed_version: finding.fixed_version,
+          })) : [],
+          reason: item.plan.reason ? item.plan.reason.slice(0, 500) : null,
+        } : null,
+        needsRecheck: !!item.plan?.can_apply && item.plan.simulation.length > 8_000,
+        status: item.status,
+        error: item.error ? item.error.slice(0, 1000) : null,
+        remainingFindings: item.remainingFindings ?? null,
+        verificationError: item.verificationError ? item.verificationError.slice(0, 1000) : null,
+      })),
+    };
+    await window.__TAURI__.core.invoke('save_security_update_checkpoint', { payload: JSON.stringify(payload) });
+    model.securityUpdateCheckpointAt = Date.now();
+  },
+
+  async restoreSecurityUpdateCheckpoint() {
+    try {
+      const saved = await window.__TAURI__.core.invoke('get_security_update_checkpoint');
+      if (!saved || Date.now() - saved.saved_at * 1000 >= 60 * 60 * 1000) return;
+      const checkpoint = JSON.parse(saved.payload);
+      if (checkpoint.version !== 1 || !Array.isArray(checkpoint.packageIds) || !Array.isArray(checkpoint.plans)) return;
+      if (checkpoint.reportScannedAt && model.report?.scanned_at !== checkpoint.reportScannedAt) return;
+      const installed = new Map(model.packages.map(pkg => [pkg.id, pkg]));
+      model.securityUpdatePackageIds = checkpoint.packageIds.filter(id => installed.has(id));
+      model.securityUpdatePlans = checkpoint.plans
+        .filter(item => installed.has(item.packageId))
+        .map(item => {
+          const pkg = installed.get(item.packageId);
+          const changed = pkg.version !== item.installedVersion;
+          const findingCount = Number.isFinite(item.findingCount) ? item.findingCount : item.vulnerabilityIds?.length || item.findings?.length || 0;
+          const needsRecheck = !!item.needsRecheck;
+          return {
+            ...item,
+            installedVersion: pkg.version,
+            plan: (changed || needsRecheck) && item.status !== 'updated' ? null : item.plan,
+            status: item.status === 'updated' ? 'updated' : changed || needsRecheck ? 'unchecked' : item.status === 'updating' ? 'checked' : item.status,
+            findingCount,
+            findings: [],
+            vulnerabilityIds: [],
+          };
+        });
+      model.securityUpdateCheckpointAt = saved.saved_at * 1000;
+      model.securityUpdateNotice = view.t('securityCheckpointRestored')(model.securityUpdatePlans.length);
+      view.renderSecurityUpdates();
+    } catch (error) {
+      console.warn('No se pudo restaurar el progreso de actualizaciones de seguridad:', error);
+    }
+  },
+
+  async runSecurityUpdates() {
+    if (model.securityUpdateRunning) return;
+    const resume = model.securityUpdateCheckpointAt > 0
+      && Date.now() - model.securityUpdateCheckpointAt < 60 * 60 * 1000
+      && model.securityUpdatePackageIds.length > 0;
+    const reuseRecentAnalysis = !resume && model.report?.scanned_at
+      && Date.now() - model.report.scanned_at * 1000 < 60 * 60 * 1000;
+    model.securityUpdateRunning = true;
+    model.securityUpdateStage = resume || reuseRecentAnalysis ? 'plan' : 'scan';
+    model.securityUpdatePackage = null;
+    model.securityUpdateError = null;
+    if (!resume) {
+      model.securityUpdatePlans = [];
+      model.securityUpdatePackageIds = [];
+      model.securityUpdateNotice = null;
+    }
+    view.renderSecurityUpdates();
+    try {
+      if (!resume) {
+        if (!reuseRecentAnalysis) {
+          const report = await window.__TAURI__.core.invoke('analyze_vulnerabilities');
+          model.report = report;
+        }
+        model.securityUpdatePackageIds = await window.__TAURI__.core.invoke('get_vulnerable_package_ids');
+        model.securityUpdatePlans = [];
+        await this.saveSecurityUpdateCheckpoint();
+      }
+      const packageIds = model.securityUpdatePackageIds;
+      const installed = new Map(model.packages.map(pkg => [pkg.id, pkg]));
+      const candidates = packageIds.filter(id => installed.has(id));
+      model.securityUpdateTotal = candidates.length;
+      model.securityUpdateStage = 'plan';
+      for (const [index, packageId] of candidates.entries()) {
+        const existing = model.securityUpdatePlans.find(item => item.packageId === packageId);
+        if (existing?.plan && existing.status !== 'unchecked') continue;
+        const pkg = installed.get(packageId);
+        model.securityUpdatePackage = pkg.name;
+        model.securityUpdateIndex = index + 1;
+        view.renderSecurityUpdates();
+        try {
+          const findings = await window.__TAURI__.core.invoke('get_latest_package_vulnerability_findings', { packageId });
+          const plan = await window.__TAURI__.core.invoke('get_package_remediation_plan', {
+            packageId,
+            packageVersion: pkg.version,
+            vulnerabilityIds: findings.map(finding => finding.vulnerability_id),
+          });
+          const item = { packageId, name: pkg.name, installedVersion: pkg.version, findings, findingCount: findings.length, vulnerabilityIds: findings.map(finding => finding.vulnerability_id), plan, status: 'checked' };
+          if (existing) Object.assign(existing, item);
+          else model.securityUpdatePlans.push(item);
+        } catch (error) {
+          const item = { packageId, name: pkg.name, installedVersion: pkg.version, findings: [], vulnerabilityIds: [], status: 'error', error: error instanceof Error ? error.message : String(error) };
+          if (existing) Object.assign(existing, item);
+          else model.securityUpdatePlans.push(item);
+        }
+        await this.saveSecurityUpdateCheckpoint();
+        view.renderSecurityUpdates();
+      }
+      const eligible = model.securityUpdatePlans.filter(item => item.plan?.can_apply && item.status !== 'updated');
+      if (!eligible.length) {
+        const previouslyUpdated = model.securityUpdatePlans.filter(item => item.status === 'updated').length;
+        model.securityUpdateNotice = previouslyUpdated
+          ? view.t('securityComplete')(previouslyUpdated, model.securityUpdatePlans.filter(item => item.plan?.can_apply).length)
+          : candidates.length ? view.t('securityNoEligible') : view.t('securityNoFindings');
+        return;
+      }
+      const names = eligible.map(item => `${item.name} (${item.installedVersion} → ${item.plan.candidate_version})`).join('\n');
+      model.securityUpdateStage = 'preview';
+      model.securityUpdatePackage = view.t('securityPreparingBatch');
+      model.securityUpdateIndex = 0;
+      model.securityUpdateTotal = eligible.length;
+      view.renderSecurityUpdates();
+      const approvals = eligible.map(item => ({
+        packageId: item.packageId,
+        packageName: item.plan.package_name,
+        candidateVersion: item.plan.candidate_version,
+        installedVersion: item.plan.installed_version,
+        coveredVulnerabilityIds: item.plan.covered_findings.map(finding => finding.vulnerability_id),
+      }));
+      const preview = await window.__TAURI__.core.invoke('get_security_update_batch_preview', { approvals });
+      const pendingIds = new Set(preview.package_ids);
+      const pendingNames = eligible.filter(item => pendingIds.has(item.packageId))
+        .map(item => `${item.name} (${item.installedVersion} → ${item.plan.candidate_version})`).join('\n');
+      const alreadyUpdated = eligible.filter(item => preview.already_current_package_ids.includes(item.packageId));
+      const confirmText = pendingIds.size
+        ? `${view.t('securityConfirm')(pendingIds.size, pendingNames)}\n\n${view.t('securityBatchSimulation')}\n${preview.simulation.length > 12_000 ? `${preview.simulation.slice(0, 12_000)}\n${view.t('securityBatchSimulationTruncated')}` : preview.simulation}`
+        : view.t('securityBatchAlreadyCurrent');
+      if (!window.confirm(confirmText)) return;
+      model.securityUpdateStage = 'update';
+      model.securityUpdateTotal = eligible.length;
+      model.securityUpdatePackage = view.t('securityUpdatingBatch')(pendingIds.size);
+      for (const item of eligible) item.status = pendingIds.has(item.packageId) ? 'updating' : 'updated';
+      await this.saveSecurityUpdateCheckpoint();
+      view.renderSecurityUpdates();
+      let completedIds = new Set(alreadyUpdated.map(item => item.packageId));
+      if (pendingIds.size) {
+        const batchResult = await window.__TAURI__.core.invoke('execute_security_update_batch', {
+          approvals,
+          approvedSimulation: preview.simulation,
+          approvedPackageIds: preview.package_ids,
+        });
+        completedIds = new Set([...completedIds, ...batchResult.completed_package_ids]);
+        for (const item of eligible) {
+          if (completedIds.has(item.packageId)) item.status = 'updated';
+          else {
+            item.status = 'error';
+            item.error = (batchResult.output || view.t('remediationFailed')).slice(0, 500);
+          }
+        }
+        if (batchResult.history_error) console.error('Falló el guardado del historial del lote:', batchResult.history_error);
+      }
+      for (const item of eligible.filter(item => completedIds.has(item.packageId))) {
+        if (model.remediationItems.some(finding => finding.package_id === item.packageId)) {
+          try {
+            await window.__TAURI__.core.invoke('remove_remediation_package', { packageId: item.packageId });
+            model.remediationItems = model.remediationItems.filter(finding => finding.package_id !== item.packageId);
+          } catch (error) { console.error('No se pudo limpiar el paquete actualizado de Remediation:', error); }
+        }
+      }
+      await this.saveSecurityUpdateCheckpoint();
+      view.renderSecurityUpdates();
+      await this.loadInventory();
+      const completedItems = eligible.filter(item => item.status === 'updated');
+      let vulnerabilityRefreshFailed = false;
+      if (completedItems.length) {
+        model.securityUpdateStage = 'refresh';
+        model.securityUpdatePackage = view.t('securityRefreshingData');
+        model.securityUpdateIndex = 0;
+        model.securityUpdateTotal = completedItems.length;
+        view.renderSecurityUpdates();
+        const analyzed = await this.analyze();
+        if (analyzed) {
+          await this.loadFindings(1, model.vulnerabilityQuery);
+          for (const item of completedItems) {
+            try {
+              const findings = await window.__TAURI__.core.invoke('get_latest_package_vulnerability_findings', { packageId: item.packageId });
+              const liveIds = new Set(findings.map(finding => finding.vulnerability_id));
+              const coveredIds = item.plan.covered_findings.map(finding => finding.vulnerability_id);
+              item.remainingFindings = coveredIds.filter(id => liveIds.has(id)).length;
+            } catch (error) {
+              item.verificationError = error instanceof Error ? error.message : String(error);
+            }
+          }
+        } else {
+          vulnerabilityRefreshFailed = true;
+        }
+      }
+      await this.loadRemediationQueue();
+      model.securityUpdateNotice = `${view.t('securityComplete')(completedItems.length, eligible.length)}${vulnerabilityRefreshFailed ? ` ${view.t('securityRefreshFailed')}` : ''}`;
+      await this.saveSecurityUpdateCheckpoint();
+      this.loadRemediationHistory();
+    } catch (error) {
+      model.securityUpdateError = error instanceof Error ? error.message : String(error);
+      console.error('Falló el proceso de actualizaciones de seguridad:', error);
+    } finally {
+      model.securityUpdateRunning = false;
+      model.securityUpdateStage = '';
+      model.securityUpdatePackage = null;
+      view.renderSecurityUpdates();
+      view.renderRemediation();
+    }
+  },
+
   setTab(tab) {
     model.activeTab = tab;
     view.renderNavigation();
@@ -428,6 +659,7 @@ export const controller = {
     view.el('nav-inventory').addEventListener('click', () => this.setTab('inventory'));
     view.el('nav-vulnerabilities').addEventListener('click', () => this.setTab('vulnerabilities'));
     view.el('nav-remediation').addEventListener('click', () => this.setTab('remediation'));
+    view.el('nav-security-updates').addEventListener('click', () => this.setTab('security-updates'));
     view.el('nav-cleanup').addEventListener('click', () => this.setTab('cleanup'));
     view.el('nav-settings').addEventListener('click', () => this.setTab('settings'));
     view.el('clear-remediation').addEventListener('click', async () => {
@@ -450,6 +682,9 @@ export const controller = {
     view.el('resolve-remediation').addEventListener('click', () => this.resolveAllRemediation());
     view.el('evaluate-cleanup').addEventListener('click', () => this.evaluateCleanup());
     view.el('apply-cleanup').addEventListener('click', () => this.applyCleanup());
+    view.el('run-security-updates').addEventListener('click', () => this.runSecurityUpdates());
+    view.el('security-update-prev').addEventListener('click', () => { model.securityUpdatePage -= 1; view.renderSecurityUpdates(); });
+    view.el('security-update-next').addEventListener('click', () => { model.securityUpdatePage += 1; view.renderSecurityUpdates(); });
     view.el('refresh').addEventListener('click', () => this.loadInventory());
     view.el('analyze').addEventListener('click', () => this.analyze());
     view.el('search').addEventListener('input', event => {
@@ -487,7 +722,10 @@ export const controller = {
     view.el('remediation-history-next').addEventListener('click', () => { model.remediationHistoryPage += 1; view.renderRemediation(); });
     view.el('cleanup-prev').addEventListener('click', () => { model.cleanupPage -= 1; view.renderCleanup(); });
     view.el('cleanup-next').addEventListener('click', () => { model.cleanupPage += 1; view.renderCleanup(); });
-    this.loadInventory().then(() => this.loadFindings(1, model.vulnerabilityQuery));
+    this.loadInventory().then(async () => {
+      await this.loadFindings(1, model.vulnerabilityQuery);
+      await this.restoreSecurityUpdateCheckpoint();
+    });
     this.loadRemediationHistory();
     this.loadRemediationQueue();
   },

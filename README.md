@@ -2,7 +2,7 @@
 
 SBuln es una herramienta local para inventariar paquetes instalados y relacionarlos con vulnerabilidades conocidas. Combina una CLI y una aplicación de escritorio Tauri sobre un núcleo Rust compartido. El estado actual está centrado en Debian, Ubuntu y distribuciones derivadas compatibles con `dpkg`.
 
-El proyecto sigue la dirección definida en el documento de alcance VulnScope Project Overview & Technical Scope: detectar software, mostrar hallazgos rastreables y facilitar su comprensión. La versión 0.3 añade evaluación y aplicación controlada de actualizaciones para planes con evidencia suficiente en Linux Debian/Ubuntu. Windows sigue previsto para el hito 0.4.
+El proyecto sigue la dirección definida en el documento de alcance VulnScope Project Overview & Technical Scope: detectar software, mostrar hallazgos rastreables y facilitar su comprensión. La versión actual es **0.3.1**. La rama 0.3 añade evaluación y aplicación controlada de actualizaciones en Linux Debian/Ubuntu; la versión 0.3.1 incorpora la actualización de seguridad en lote, una autorización PolicyKit por lote y la sincronización de inventario, vulnerabilidades y cola de remediación después de instalar. Windows sigue previsto para el hito 0.4.
 
 ## Estado del proyecto
 
@@ -49,18 +49,24 @@ Los checks de este README indican implementación visible en el repositorio; no 
 - [x] Enriquecer resultados de OSV con NVD y CISA KEV.
 - [x] Conservar los hallazgos en caché local y consultarlos por páginas.
 
-### 0.3 — Remediación · Implementado
+### 0.3.1 — Remediación y actualizaciones de seguridad · Implementado
 
 - [x] Pestaña Remediación conectada a Vulnerabilidades mediante una cola de revisión.
 - [x] Mostrar el total de hallazgos CVE en la navegación y añadir un paquete completo desde Vulnerabilities.
 - [x] Resumir cada paquete de Remediation por recuentos de CVE según gravedad y permitir quitar el paquete completo de la cola.
 - [x] Agrupar la cola de remediación por paquete y evaluar juntos sus CVE seleccionados.
-- [x] Consultar OSV para cada CVE y contrastar la versión instalada con sus versiones corregidas Debian/Ubuntu.
+- [x] Añadir Actualizaciones de seguridad: analizar el inventario completo, evaluar paquetes vulnerables y actualizar en lote los que tengan candidata apt segura.
+- [x] Mostrar progreso por paquete, errores individuales y paginación; pedir autorización antes de instalar y mantener el historial de remediación.
+- [x] Simular y aplicar en una única transacción apt el lote de Actualizaciones de seguridad, con una sola autorización PolicyKit.
+- [x] Tras el lote, actualizar inventario y análisis de vulnerabilidades y quitar de Remediation los paquetes completados.
+- [x] Guardar checkpoints cifrados del análisis de actualizaciones y reanudar paquetes pendientes durante la hora siguiente sin repetir el análisis completo.
+- [x] Consultar OSV con la versión candidata del paquete y comparar en lote los avisos que deja de reportar.
 - [x] Comprobar que `apt` ofrezca una versión estrictamente más nueva y que la simulación instale esa candidata.
 - [x] Ejecutar una simulación de `apt` por paquete y mostrar los CVE que la candidata cubre, los ya corregidos y los que siguen sin solución confirmada.
 - [x] Bloquear el upgrade si la candidata no es más nueva, no cubre CVE, no aparece en la simulación o apt propone retirar paquetes.
 - [x] Bloquear planes cuya simulación de `apt` proponga quitar paquetes.
 - [x] Revalidar inventario y candidata al aplicar; ejecutar el paquete y versión aprobados mediante `pkexec` y `apt-get` tras confirmación explícita.
+- [x] Tratar como completados los paquetes que una actualización anterior del lote ya dejó en la candidata o una versión superior; revalidar la simulación actual sin permitir retiradas.
 - [x] Preparar y aplicar secuencialmente los planes elegibles de la cola, una actualización por paquete, con confirmación conjunta y autorización PolicyKit por paquete.
 - [x] Reanalizar después de una actualización exitosa, indicar si OSV sigue reportando el hallazgo y guardar resultado y salida en SQLite cifrado.
 - [x] Usar registros de paquetes Debian/Ubuntu de OSV para rangos afectados y correcciones propias de la distribución.
@@ -90,6 +96,7 @@ CLI ───────────────┐
                    ├── Core Rust ── Linux/dpkg
 Desktop (Tauri) ───┘       │        OSV / NVD / CISA KEV
                            ├── Remediation (OSV + apt + PolicyKit)
+                           ├── Security updates (full scan + apt simulations)
                            └── SQLite + SQLCipher
 ```
 
@@ -154,7 +161,7 @@ La base se guarda en `$XDG_DATA_HOME/sbuln/inventory.sqlite3`, o en `~/.local/sh
 
 Si encuentra una base SQLite sin cifrar de una versión anterior, SBuln intenta migrarla a SQLCipher y verifica la copia cifrada antes de reemplazarla. Si no puede recuperar la clave o completar la migración, se detiene y conserva la base original.
 
-Los diagnósticos se escriben en `$XDG_STATE_HOME/sbuln/sbuln.log`, o en `~/.local/state/sbuln/sbuln.log` si la variable no está definida, y también se envían a stderr. Registran fuentes, páginas, duración y errores; no guardan la lista de paquetes ni respuestas completas de APIs en el log.
+Los diagnósticos se escriben en `$XDG_STATE_HOME/sbuln/sbuln.log`, o en `~/.local/state/sbuln/sbuln.log` si la variable no está definida, y también se envían a stderr. Registran fuentes, páginas, evaluación por paquete, simulaciones apt, duración y errores; no guardan la lista de paquetes ni respuestas completas de APIs en el log.
 
 ## Limitaciones conocidas
 

@@ -2,6 +2,8 @@ import { model } from './model.js';
 
 const text = {
   es: {
+    continueSecurityUpdates: 'Continuar evaluación guardada', securityCheckpointRestored: count => `Se ha recuperado el progreso guardado (${count} paquetes). Puedes continuar; no se repetirá el análisis mientras tenga menos de una hora.`, securityEvaluatingPackage: (name, i, n) => `Evaluando ${name} · ${i}/${n}`, securityUpdatingPackage: (name, i, n) => `Actualizando ${name} · ${i}/${n}`, securityPreparingBatch: 'Preparando simulación conjunta…', securityUpdatingBatch: count => `Actualizando lote · ${count} paquetes`, securityBatchSimulation: 'Simulación completa de apt:', securityBatchSimulationTruncated: '[Vista recortada; la simulación completa se valida antes de instalar.]', securityBatchAlreadyCurrent: 'Los paquetes elegibles ya están actualizados. Se verificará el resultado.', securityVerifyingPackage: (name, i, n) => `Verificando ${name} · ${i}/${n}`, securityRefreshingData: 'Actualizando inventario y vulnerabilidades…', securityRefreshFailed: 'No se pudo completar el nuevo análisis de vulnerabilidades.',
+    securityUpdates: 'Actualizaciones de seguridad', securityUpdatesEyebrow: 'MANTENIMIENTO', securityUpdatesSubtitle: 'Analiza el sistema y actualiza los paquetes vulnerables con una candidata segura.', analyzeAndUpdate: 'Analizar y actualizar', vulnerablePackages: 'PAQUETES VULNERABLES', fromLatestAnalysis: 'Del análisis completo', eligibleUpdates: 'ACTUALIZACIONES ELEGIBLES', safeSimulations: 'Candidata nueva y simulación segura', updatedPackages: 'ACTUALIZADOS', verifiedAfterUpdate: 'Comprobación puntual con OSV', securityUpdateSafetyTitle: 'Revisión y autorización', securityUpdateSafetyBody: 'SBuln simula cada actualización y muestra los paquetes elegibles antes de pedir autorización al sistema.', securityScanStarting: 'Ejecutando el análisis completo de vulnerabilidades…', securityPlanProgress: (name, i, n) => `Evaluando ${name} · paquete ${i} de ${n}`, securityUpdateProgress: (name, i, n) => `Actualizando ${name} · paquete ${i} de ${n}`, securityPlanDetail: 'Consultando avisos, versión candidata y simulación de apt…', securityApplyDetail: 'Aplicando la actualización autorizada…', securityNoFindings: 'El análisis no encontró paquetes vulnerables.', securityNoEligible: 'No hay actualizaciones seguras disponibles para los paquetes vulnerables detectados.', securityConfirm: (count, names) => `Se actualizarán ${count} paquetes elegibles, uno a uno. El sistema puede solicitar autorización para cada paquete.\n\n${names}\n\n¿Continuar?`, securityComplete: (done, total) => `Proceso terminado: ${done} de ${total} paquetes actualizados.`, securityNoAnalysis: 'No hay análisis disponible.', securityPackageStatus: 'Estado', securityVulnerabilitiesCount: n => `${n} avisos`, securityEligible: 'Actualización disponible', securityUnavailable: 'Sin actualización aplicable', securityUpdatedTo: version => `Actualizado a ${version}`, securityStillVulnerable: count => `${count} avisos siguen presentes`, securityVerificationError: error => `No se pudo verificar: ${error}`, securityFailed: error => `Error: ${error}`, securityAnalyzing: 'Analizando…',
     updatingSelected: 'Actualizando paquetes…', verifyingRemediation: 'Verificando vulnerabilidades…',
     remediationVerifyingPackage: (name, index, total) => `Actualización de ${name} completada · verificando CVE · paquete ${index} de ${total}`,
     remediationScanRunning: 'Consultando OSV solo para este paquete actualizado…',
@@ -31,6 +33,8 @@ const text = {
       inventory: 'Inventario', vulnerabilities: 'Vulnerabilidades', remediation: 'Remediación', addPackageFindings: 'Añadir este paquete', addingFindings: 'Añadiendo paquete…', addingFinding: 'Añadiendo…', addedTick: '✓ Añadido', removedTick: '✓ Quitado', resolveSelected: 'Actualizar paquetes elegibles', resolvingSelected: 'Preparando planes por paquete…', noEligiblePlans: 'No hay actualizaciones de paquete con evidencia suficiente para aplicar.', bulkConfirm: 'Se actualizarán secuencialmente los paquetes elegibles. PolicyKit podrá pedir autorización para cada paquete. Confirmar', remediationEyebrow: 'RESOLUCIÓN', remediationSubtitle: 'Evalúa y actualiza cada paquete una sola vez.', remediationPreviewTitle: 'Actualizaciones por paquete', remediationPreviewBody: 'Comprueba una versión candidata y simula una actualización por paquete. La aplicación requiere tu autorización.', addToRemediation: 'Añadir a remediación', removeFromRemediation: 'Quitar', clearQueue: 'Vaciar lista', remediationEmpty: 'Añade todos los CVE desde el botón de un paquete en Vulnerabilidades.', remediationSource: 'Hallazgo de análisis', remediationStatus: 'Pendiente de evaluación de solución', remediationSafety: 'No se ha aplicado ningún cambio.', evaluatePlan: 'Evaluar solución y simular apt', evaluatingPlan: 'Consultando avisos y simulando apt…', confidence: 'Confianza', evidence: 'Evidencia', plannedCommand: 'Comando que se solicitará', commandUnavailable: 'No hay una candidata segura; no se puede formar un comando.', aptPreview: 'Vista previa de apt (simulación, sin cambios)', applyUpgrade: 'Aplicar actualización con autorización del sistema', applyingUpgrade: 'Aplicando actualización…', remediationApplied: 'Actualización completada; reanalizando vulnerabilidades…', remediationFailed: 'La actualización no terminó correctamente.', verificationResolved: 'hallazgo resuelto según OSV', verificationStillPresent: 'el hallazgo sigue presente', verificationUnknown: 'no se pudo verificar con OSV', remediationHistory: 'Historial reciente', noRemediationHistory: 'Aún no se han aplicado actualizaciones desde SBuln.', fixedVersion: 'Versión corregida', actionSucceeded: 'Completada', actionFailed: 'Fallida', showOutput: 'Ver salida', historySaveFailed: 'No se pudo guardar el resultado', noCommandOutput: 'Sin salida del gestor de paquetes.', remediationError: 'No se pudo preparar la remediación', settings: 'Ajustes', settingsSubtitle: 'Personaliza la apariencia y el idioma.', appearanceHint: 'Elige el tema de la aplicación.', languageHint: 'Elige el idioma de la aplicación.', localReadOnly: 'Local · acciones aprobadas', preferences: 'Preferencias', appearance: 'Apariencia', light: 'Claro', dark: 'Oscuro', languageLabel: 'Idioma', inventoryEyebrow: 'SISTEMA', inventorySubtitle: 'Software instalado en este equipo.', refresh: 'Actualizar', installedPackages: 'PAQUETES INSTALADOS', scanState: 'ESTADO', packages: 'Paquetes', searchPackages: 'Buscar paquetes…', name: 'Nombre', version: 'Versión', identifier: 'Identificador', scanHistory: 'Historial de escaneos', dateUtc: 'Fecha (UTC)', added: 'Nuevos', changed: 'Cambios', removed: 'Quitados', securityEyebrow: 'SEGURIDAD', vulnerabilitySubtitle: 'Hallazgos agrupados por paquete.', analyze: 'Analizar', searchFindings: 'Buscar paquete o CVE…', loading: 'Cargando', updated: 'Actualizado', error: 'Error', loadPackages: 'Cargando paquetes instalados…', noPackages: 'No se encontraron paquetes.', packageCount: n => `${n.toLocaleString('es')} paquetes`, noHistory: 'Todavía no hay escaneos guardados.', noReport: 'Ejecuta un análisis para consultar OSV, NVD y CISA KEV.', loadingReport: 'Cargando análisis guardado…', noFindings: 'No hay hallazgos para mostrar.', resultCount: n => `${n.toLocaleString('es')} hallazgos`, finding: 'hallazgo', findings: 'hallazgos', exploited: 'Explotada', notExploited: 'Sin explotación conocida', noVersion: 'Versión desconocida', source: 'Fuente', openLink: 'Abrir aviso en el navegador', page: 'Página', noSeverity: 'Sin severidad', lastQuery: 'Consulta', analyzing: 'Analizando', querySources: 'Consultando OSV, NVD y CISA KEV', historyCount: 'Últimos 30', footer: 'Inventario local', ipcError: 'El puente IPC de Tauri no está disponible.'
   },
   en: {
+    continueSecurityUpdates: 'Resume saved evaluation', securityCheckpointRestored: count => `Saved progress restored (${count} packages). You can continue without repeating the scan while it is less than one hour old.`, securityEvaluatingPackage: (name, i, n) => `Evaluating ${name} · ${i}/${n}`, securityUpdatingPackage: (name, i, n) => `Updating ${name} · ${i}/${n}`, securityPreparingBatch: 'Preparing combined simulation…', securityUpdatingBatch: count => `Updating batch · ${count} packages`, securityBatchSimulation: 'Full apt simulation:', securityBatchSimulationTruncated: '[Preview truncated; the complete simulation is validated before install.]', securityBatchAlreadyCurrent: 'The eligible packages are already up to date. Results will be verified.', securityVerifyingPackage: (name, i, n) => `Verifying ${name} · ${i}/${n}`, securityRefreshingData: 'Refreshing inventory and vulnerabilities…', securityRefreshFailed: 'The refreshed vulnerability analysis could not be completed.',
+    securityUpdates: 'Security updates', securityUpdatesEyebrow: 'MAINTENANCE', securityUpdatesSubtitle: 'Scan the system and update vulnerable packages with a safe candidate.', analyzeAndUpdate: 'Scan and update', vulnerablePackages: 'VULNERABLE PACKAGES', fromLatestAnalysis: 'From full analysis', eligibleUpdates: 'ELIGIBLE UPDATES', safeSimulations: 'New candidate and safe simulation', updatedPackages: 'UPDATED', verifiedAfterUpdate: 'Targeted OSV check', securityUpdateSafetyTitle: 'Review and authorization', securityUpdateSafetyBody: 'SBuln simulates each update and lists eligible packages before requesting system authorization.', securityScanStarting: 'Running the full vulnerability analysis…', securityPlanProgress: (name, i, n) => `Evaluating ${name} · package ${i} of ${n}`, securityUpdateProgress: (name, i, n) => `Updating ${name} · package ${i} of ${n}`, securityPlanDetail: 'Checking advisories, apt candidate, and simulation…', securityApplyDetail: 'Applying the authorized update…', securityNoFindings: 'The analysis found no vulnerable packages.', securityNoEligible: 'No safe updates are available for the vulnerable packages found.', securityConfirm: (count, names) => `${count} eligible packages will be updated one by one. The system may request authorization for each package.\n\n${names}\n\nContinue?`, securityComplete: (done, total) => `Finished: ${done} of ${total} packages updated.`, securityNoAnalysis: 'No analysis is available.', securityPackageStatus: 'Status', securityVulnerabilitiesCount: n => `${n} advisories`, securityEligible: 'Update available', securityUnavailable: 'No applicable update', securityUpdatedTo: version => `Updated to ${version}`, securityStillVulnerable: count => `${count} advisories still present`, securityVerificationError: error => `Could not verify: ${error}`, securityFailed: error => `Error: ${error}`, securityAnalyzing: 'Scanning…',
     updatingSelected: 'Updating packages…', verifyingRemediation: 'Verifying vulnerabilities…',
     remediationVerifyingPackage: (name, index, total) => `Update of ${name} completed · verifying CVEs · package ${index} of ${total}`,
     remediationScanRunning: 'Querying OSV for this updated package only…',
@@ -134,26 +138,82 @@ export const view = {
     this.renderHistory();
     this.renderVulnerabilities();
     this.renderRemediation();
+    this.renderSecurityUpdates();
   },
 
   renderNavigation() {
     const vulnerabilityTab = model.activeTab === 'vulnerabilities';
     const remediationTab = model.activeTab === 'remediation';
+    const securityUpdatesTab = model.activeTab === 'security-updates';
     const cleanupTab = model.activeTab === 'cleanup';
     const settingsTab = model.activeTab === 'settings';
-    this.el('inventory-page').hidden = vulnerabilityTab || remediationTab || cleanupTab || settingsTab;
+    this.el('inventory-page').hidden = vulnerabilityTab || remediationTab || securityUpdatesTab || cleanupTab || settingsTab;
     this.el('vulnerabilities-page').hidden = !vulnerabilityTab;
     this.el('remediation-page').hidden = !remediationTab;
+    this.el('security-updates-page').hidden = !securityUpdatesTab;
     this.el('cleanup-page').hidden = !cleanupTab;
     this.el('settings-page').hidden = !settingsTab;
-    this.el('nav-inventory').classList.toggle('active', !vulnerabilityTab && !remediationTab && !cleanupTab && !settingsTab);
+    this.el('nav-inventory').classList.toggle('active', !vulnerabilityTab && !remediationTab && !securityUpdatesTab && !cleanupTab && !settingsTab);
     this.el('nav-vulnerabilities').classList.toggle('active', vulnerabilityTab);
     this.el('vulnerabilities-count').textContent = (model.report?.total_findings ?? model.report?.matching_findings ?? 0).toLocaleString(model.preferences.language);
     this.el('nav-remediation').classList.toggle('active', remediationTab);
+    this.el('nav-security-updates').classList.toggle('active', securityUpdatesTab);
     this.el('nav-cleanup').classList.toggle('active', cleanupTab);
     this.el('nav-settings').classList.toggle('active', settingsTab);
-    this.el('breadcrumb').textContent = this.t(settingsTab ? 'settings' : cleanupTab ? 'cleanup' : remediationTab ? 'remediation' : vulnerabilityTab ? 'vulnerabilities' : 'inventory');
+    this.el('breadcrumb').textContent = this.t(settingsTab ? 'settings' : cleanupTab ? 'cleanup' : securityUpdatesTab ? 'securityUpdates' : remediationTab ? 'remediation' : vulnerabilityTab ? 'vulnerabilities' : 'inventory');
     this.renderRemediation();
+    this.renderSecurityUpdates();
+  },
+
+  renderSecurityUpdates() {
+    const list = this.el('security-update-list');
+    if (!list) return;
+    list.replaceChildren();
+    const plans = model.securityUpdatePlans || [];
+    const eligible = plans.filter(item => item.plan?.can_apply).length;
+    this.el('security-vulnerable-total').textContent = String(plans.length);
+    this.el('security-eligible-total').textContent = String(eligible);
+    this.el('security-updated-total').textContent = String(plans.filter(item => item.status === 'updated').length);
+    const pageSize = 10;
+    const pages = Math.max(1, Math.ceil(plans.length / pageSize));
+    model.securityUpdatePage = Math.min(Math.max(1, model.securityUpdatePage), pages);
+    const start = (model.securityUpdatePage - 1) * pageSize;
+    for (const item of plans.slice(start, start + pageSize)) {
+      const row = document.createElement('article');
+      row.className = 'surface remediation-package-row';
+      const identity = document.createElement('div'); identity.className = 'remediation-package-identity';
+      const name = document.createElement('strong'); name.textContent = item.name;
+      const version = document.createElement('small'); version.textContent = `${item.installedVersion}${item.plan?.candidate_version ? ` → ${item.plan.candidate_version}` : ''}`;
+      identity.append(name, version);
+      const count = document.createElement('span'); count.className = 'remediation-package-total-findings'; count.textContent = this.t('securityVulnerabilitiesCount')(item.findingCount ?? item.findings.length);
+      const state = document.createElement('span'); state.className = item.status === 'updated' ? 'remediation-success' : item.status === 'error' ? 'remediation-error' : item.plan?.can_apply ? 'remediation-success' : 'muted';
+      state.textContent = item.status === 'updated' ? `${this.t('securityUpdatedTo')(item.plan?.candidate_version || '')}${item.remainingFindings ? ` · ${this.t('securityStillVulnerable')(item.remainingFindings)}` : ''}${item.verificationError ? ` · ${this.t('securityVerificationError')(item.verificationError)}` : ''}` : item.status === 'error' ? this.t('securityFailed')(item.error || '') : item.plan?.can_apply ? this.t('securityEligible') : (item.plan?.reason || this.t('securityUnavailable'));
+      row.append(identity, count, state);
+      list.append(row);
+    }
+    this.el('security-update-pagination').hidden = pages <= 1;
+    this.el('security-update-page-label').textContent = `${this.t('page')} ${model.securityUpdatePage} / ${pages}`;
+    this.el('security-update-prev').disabled = model.securityUpdatePage <= 1;
+    this.el('security-update-next').disabled = model.securityUpdatePage >= pages;
+    const progress = this.el('security-update-progress');
+    progress.hidden = !model.securityUpdateRunning;
+    progress.querySelector('.remediation-progress-spinner').hidden = !model.securityUpdateRunning;
+    this.el('security-update-progress-title').textContent = model.securityUpdateStage === 'scan' ? this.t('securityScanStarting') : model.securityUpdateStage === 'preview' ? this.t('securityPreparingBatch') : model.securityUpdateStage === 'refresh' ? this.t('securityRefreshingData') : model.securityUpdatePackage ? (model.securityUpdateStage === 'update' ? this.t('securityUpdatingPackage') : model.securityUpdateStage === 'verify' ? this.t('securityVerifyingPackage') : this.t('securityPlanProgress'))(model.securityUpdatePackage, model.securityUpdateIndex, model.securityUpdateTotal) : '';
+    this.el('security-update-progress-detail').textContent = model.securityUpdateStage === 'update' ? this.t('securityApplyDetail') : model.securityUpdateStage === 'verify' ? this.t('remediationScanRunning') : model.securityUpdateStage === 'refresh' ? this.t('querySources') : this.t('securityPlanDetail');
+    const notice = this.el('security-update-notice');
+    notice.hidden = !model.securityUpdateNotice && !model.securityUpdateError;
+    notice.className = `surface remediation-result-notice ${model.securityUpdateError ? 'error' : model.securityUpdateNotice ? 'success' : ''}`;
+    notice.textContent = model.securityUpdateError || model.securityUpdateNotice || '';
+    this.el('security-update-empty').textContent = !plans.length && !model.securityUpdateRunning ? (model.report ? this.t('securityNoFindings') : this.t('securityNoAnalysis')) : '';
+    const button = this.el('run-security-updates');
+    button.disabled = model.securityUpdateRunning;
+    button.textContent = model.securityUpdateRunning
+      ? model.securityUpdateStage === 'preview' ? this.t('securityPreparingBatch')
+        : model.securityUpdateStage === 'refresh' ? this.t('securityRefreshingData')
+        : model.securityUpdatePackage
+          ? (model.securityUpdateStage === 'update' ? this.t('securityUpdatingPackage') : model.securityUpdateStage === 'verify' ? this.t('securityVerifyingPackage') : this.t('securityEvaluatingPackage'))(model.securityUpdatePackage, model.securityUpdateIndex, model.securityUpdateTotal)
+        : this.t('securityAnalyzing')
+      : (model.securityUpdateCheckpointAt && Date.now() - model.securityUpdateCheckpointAt < 3600000 ? this.t('continueSecurityUpdates') : this.t('analyzeAndUpdate'));
   },
 
   renderInventory() {

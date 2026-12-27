@@ -1,51 +1,35 @@
-use std::process::Command;
+use std::{
+    io::Read,
+    process::{Command, Output, Stdio},
+    time::{Duration, Instant},
+};
 
-use percent_encoding::percent_decode_str;
-use reqwest::blocking::Client;
-use serde::Deserialize;
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 
 use crate::core::{
     model::{
         installed_software::InstalledSoftware,
         remediation::{CleanupPlan, PackageRemediationPlan, RemediationFindingStatus},
     },
+    ports::vulnerability_sources::VulnerabilitySource,
     services::inventory,
 };
-
-#[derive(Deserialize)]
-struct OsvAdvisory {
-    #[serde(default)]
-    affected: Vec<OsvAffected>,
-}
-#[derive(Deserialize)]
-struct OsvAffected {
-    package: OsvPackage,
-    #[serde(default)]
-    ranges: Vec<OsvRange>,
-}
-#[derive(Deserialize)]
-struct OsvPackage {
-    ecosystem: String,
-    name: String,
-}
-#[derive(Deserialize)]
-struct OsvRange {
-    #[serde(default)]
-    events: Vec<OsvEvent>,
-}
-#[derive(Deserialize)]
-struct OsvEvent {
-    fixed: Option<String>,
-}
 
 pub fn prepare_package_plan(
     package: &InstalledSoftware,
     vulnerability_ids: &[String],
+    source: &dyn VulnerabilitySource,
 ) -> Result<PackageRemediationPlan, String> {
+    let plan_started = Instant::now();
+    crate::diagnostics::info(format!(
+        "Plan de seguridad: iniciando {} con {} avisos",
+        package.name,
+        vulnerability_ids.len()
+    ));
     if !package.id.starts_with("dpkg:") {
         return Err("El paquete no es válido para este plan".into());
     }
-    let (source_name, source_version, distribution) = package
+    package
         .package_url
         .as_deref()
         .and_then(parse_deb_purl)
@@ -103,112 +87,37 @@ pub fn prepare_package_plan(
         });
     }
 
-    let client = Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(4))
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("SBuln/0.3 (local package remediation planning)")
-        .build()
-        .map_err(|error| error.to_string())?;
-    let ecosystem = current_osv_ecosystem(&distribution)?;
-    let mut covered_findings = Vec::new();
-    let mut already_fixed_findings = Vec::new();
-    let mut unresolved_findings = Vec::new();
-
-    // Fetch advisory details with bounded concurrency. A sequential lookup made
-    // a package with hundreds of CVEs take several minutes to finish planning.
-    let advisory_results = std::thread::scope(|scope| {
-        let chunk_size = vulnerability_ids.len().div_ceil(16).max(1);
-        let handles = vulnerability_ids
-            .chunks(chunk_size)
-            .map(|chunk| {
-                let client = &client;
-                let source_name = &source_name;
-                let source_version = &source_version;
-                let ecosystem = &ecosystem;
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|vulnerability_id| {
-                            let result = if valid_identifier(vulnerability_id) {
-                                advisory_fixed_version(
-                                    client,
-                                    vulnerability_id,
-                                    source_name,
-                                    source_version,
-                                    ecosystem,
-                                )
-                            } else {
-                                Err("Identificador de aviso no válido".into())
-                            };
-                            (vulnerability_id.clone(), result)
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect::<Vec<_>>();
-        handles
-            .into_iter()
-            .flat_map(|handle| handle.join().unwrap_or_default())
-            .collect::<std::collections::HashMap<_, _>>()
-    });
-
-    for vulnerability_id in vulnerability_ids {
-        if !valid_identifier(vulnerability_id) {
-            unresolved_findings.push(RemediationFindingStatus {
-                vulnerability_id: vulnerability_id.clone(),
-                fixed_version: None,
-                message: "Identificador de aviso no válido".into(),
-            });
-            continue;
-        }
-        match advisory_results
-            .get(vulnerability_id)
-            .cloned()
-            .unwrap_or_else(|| Err("No se pudo completar la consulta a OSV para este aviso".into()))
-        {
-            Ok(Some(fixed_version)) => covered_findings.push(RemediationFindingStatus {
-                vulnerability_id: vulnerability_id.clone(),
-                fixed_version: Some(fixed_version),
-                message: "Versión corregida encontrada en OSV".into(),
-            }),
-            Ok(None) => already_fixed_findings.push(RemediationFindingStatus {
-                vulnerability_id: vulnerability_id.clone(),
-                fixed_version: None,
-                message: "La versión fuente instalada ya alcanza una versión corregida de OSV"
-                    .into(),
-            }),
-            Err(error) => unresolved_findings.push(RemediationFindingStatus {
-                vulnerability_id: vulnerability_id.clone(),
-                fixed_version: None,
-                message: error,
-            }),
-        }
+    let candidate = candidate_version.as_deref().ok_or_else(|| {
+        "apt indicó una actualización, pero no se pudo determinar su versión candidata".to_string()
+    })?;
+    let mut candidate_package = package.clone();
+    candidate_package.version = candidate.to_owned();
+    candidate_package.package_url = package
+        .package_url
+        .as_deref()
+        .and_then(|purl| purl_at_version(purl, candidate));
+    if candidate_package.package_url.is_none() {
+        return Err("No se pudo preparar la identidad PURL de la candidata para OSV".into());
     }
-
-    let candidate_covers = |fixed: &str| {
-        candidate_version
-            .as_deref()
-            .is_some_and(|candidate| !deb_version_lt(candidate, fixed))
-    };
-    let mut not_covered = Vec::new();
-    let evaluated_findings = std::mem::take(&mut covered_findings);
-    for finding in evaluated_findings {
-        if finding
-            .fixed_version
-            .as_deref()
-            .is_some_and(candidate_covers)
-        {
-            covered_findings.push(finding);
-        } else {
-            let message = if !update_available {
-                "No hay una actualización de apt más nueva que la instalada".into()
-            } else {
-                "La candidata de apt no alcanza la versión corregida indicada por OSV".into()
-            };
-            not_covered.push(RemediationFindingStatus { message, ..finding });
-        }
-    }
-    unresolved_findings.extend(not_covered);
+    crate::diagnostics::info(format!(
+        "Plan de seguridad: consultando OSV para {} en la candidata {}",
+        package.name, candidate
+    ));
+    let query_started = Instant::now();
+    let candidate_findings = source.query(&[candidate_package])?;
+    crate::diagnostics::info(format!(
+        "Plan de seguridad: OSV devolvió {} avisos para {} en {} ms",
+        candidate_findings.len(),
+        package.name,
+        query_started.elapsed().as_millis()
+    ));
+    let candidate_ids = candidate_findings
+        .into_iter()
+        .map(|finding| finding.vulnerability_id)
+        .collect::<std::collections::HashSet<_>>();
+    let (covered_findings, unresolved_findings) =
+        candidate_coverage(vulnerability_ids, &candidate_ids, candidate);
+    let already_fixed_findings = Vec::new();
     let can_apply = simulation_ok
         && update_available
         && simulation_installs_candidate
@@ -230,6 +139,13 @@ pub fn prepare_package_plan(
     } else {
         None
     };
+    crate::diagnostics::info(format!(
+        "Plan de seguridad: {} terminó en {} ms ({} cubiertos, {} sin resolver)",
+        package.name,
+        plan_started.elapsed().as_millis(),
+        covered_findings.len(),
+        unresolved_findings.len()
+    ));
     Ok(PackageRemediationPlan {
         package_id: package.id.clone(),
         package_name: package.name.clone(),
@@ -243,50 +159,6 @@ pub fn prepare_package_plan(
         unresolved_findings,
         reason,
     })
-}
-
-fn advisory_fixed_version(
-    client: &Client,
-    vulnerability_id: &str,
-    source_name: &str,
-    source_version: &str,
-    ecosystem: &str,
-) -> Result<Option<String>, String> {
-    let advisory: OsvAdvisory = client
-        .get(format!("https://api.osv.dev/v1/vulns/{vulnerability_id}"))
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|error| format!("No se pudo consultar OSV: {error}"))?
-        .json()
-        .map_err(|error| format!("Respuesta de OSV inválida: {error}"))?;
-    let affected = advisory.affected.iter().filter(|affected| {
-        affected.package.name.eq_ignore_ascii_case(source_name)
-            && affected.package.ecosystem.eq_ignore_ascii_case(ecosystem)
-    });
-    let fixed_versions = affected
-        .flat_map(|affected| affected.ranges.iter())
-        .flat_map(|range| range.events.iter())
-        .filter_map(|event| event.fixed.clone())
-        .collect::<Vec<_>>();
-    if fixed_versions.is_empty() {
-        return Err(format!(
-            "OSV no publicó una versión corregida para {source_name} en {ecosystem}"
-        ));
-    }
-    let mut applicable_fixes = fixed_versions
-        .into_iter()
-        .filter(|fixed| deb_version_lt(source_version, fixed))
-        .collect::<Vec<_>>();
-    applicable_fixes.sort_by(|left, right| {
-        if left == right {
-            std::cmp::Ordering::Equal
-        } else if deb_version_lt(left, right) {
-            std::cmp::Ordering::Less
-        } else {
-            std::cmp::Ordering::Greater
-        }
-    });
-    Ok(applicable_fixes.into_iter().next())
 }
 
 pub fn prepare_cleanup_plan() -> Result<CleanupPlan, String> {
@@ -411,20 +283,63 @@ pub fn execute_upgrade(
     Ok((output.status.code().unwrap_or(-1), limit_output(combined)))
 }
 
+pub fn simulate_update_batch(package_specs: &[String]) -> Result<(String, bool), String> {
+    if package_specs.is_empty() || package_specs.len() > 2000 {
+        return Err("El lote de paquetes no es válido".into());
+    }
+    if package_specs.iter().any(|spec| {
+        let Some((name, version)) = spec.split_once('=') else {
+            return true;
+        };
+        !valid_package_name(name) || !valid_deb_version(version)
+    }) {
+        return Err("El lote contiene un paquete o una versión no válidos".into());
+    }
+    let mut args = vec!["--simulate", "install", "--only-upgrade", "--"];
+    args.extend(package_specs.iter().map(String::as_str));
+    let output = run_command_with_timeout(
+        Command::new("apt-get").args(args),
+        Duration::from_secs(60),
+        "La simulación conjunta de apt superó el límite de 60 segundos".into(),
+    )?;
+    let mut simulation = String::from_utf8_lossy(&output.stdout).into_owned();
+    simulation.push_str(&String::from_utf8_lossy(&output.stderr));
+    let review_complete = simulation.chars().count() <= 250_000;
+    Ok((simulation, output.status.success() && review_complete))
+}
+
+pub fn update_batch_simulation_is_safe(simulation: &str, package_specs: &[String]) -> bool {
+    !simulation_has_removals(simulation)
+        && package_specs.iter().all(|spec| {
+            spec.split_once('=').is_some_and(|(name, version)| {
+                simulation_installs_package(simulation, name, version)
+            })
+        })
+}
+
 fn apt_simulation(package_name: &str) -> Result<(Option<String>, String, bool), String> {
     if !valid_package_name(package_name) {
         return Err("Nombre de paquete dpkg no válido".into());
     }
-    let output = Command::new("apt-get")
-        .args([
+    let started = Instant::now();
+    crate::diagnostics::info(format!(
+        "apt: iniciando simulación de actualización para {package_name}"
+    ));
+    let output = run_command_with_timeout(
+        Command::new("apt-get").args([
             "--simulate",
             "install",
             "--only-upgrade",
             "--",
             package_name,
-        ])
-        .output()
-        .map_err(|error| format!("No se pudo simular la actualización con apt-get: {error}"))?;
+        ]),
+        Duration::from_secs(30),
+        "La simulación de apt superó el límite de 30 segundos".into(),
+    )
+    .map_err(|error| {
+        crate::diagnostics::error(format!("apt: simulación de {package_name}: {error}"));
+        error
+    })?;
     let mut simulation = String::from_utf8_lossy(&output.stdout).into_owned();
     simulation.push_str(&String::from_utf8_lossy(&output.stderr));
     let candidate = if let Some(candidate) = simulated_candidate(&simulation, package_name) {
@@ -432,7 +347,61 @@ fn apt_simulation(package_name: &str) -> Result<(Option<String>, String, bool), 
     } else {
         apt_candidate(package_name)?
     };
+    crate::diagnostics::info(format!(
+        "apt: simulación de {package_name} terminó en {} ms (candidata: {})",
+        started.elapsed().as_millis(),
+        candidate.as_deref().unwrap_or("ninguna")
+    ));
     Ok((candidate, limit_output(simulation), output.status.success()))
+}
+
+fn run_command_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+    timeout_message: String,
+) -> Result<Output, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let mut stdout = child.stdout.take().ok_or("No se pudo leer stdout de apt")?;
+    let mut stderr = child.stderr.take().ok_or("No se pudo leer stderr de apt")?;
+    let stdout_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|error| error.to_string())? {
+            Some(status) => break status,
+            None if started.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(timeout_message);
+            }
+            None => std::thread::sleep(Duration::from_millis(100)),
+        }
+    };
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| "Falló el lector de salida de apt".to_string())?;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| "Falló el lector de errores de apt".to_string())?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn simulated_candidate(simulation: &str, package_name: &str) -> Option<String> {
@@ -476,10 +445,12 @@ fn simulation_installs_package(simulation: &str, package_name: &str, candidate: 
 }
 
 fn apt_candidate(package_name: &str) -> Result<Option<String>, String> {
-    let output = Command::new("apt-cache")
-        .args(["policy", "--", package_name])
-        .output()
-        .map_err(|error| format!("No se pudo consultar apt-cache: {error}"))?;
+    let output = run_command_with_timeout(
+        Command::new("apt-cache").args(["policy", "--", package_name]),
+        Duration::from_secs(10),
+        "apt-cache superó el límite de 10 segundos".into(),
+    )
+    .map_err(|error| format!("No se pudo consultar apt-cache: {error}"))?;
     if !output.status.success() {
         return Err(format!(
             "apt-cache falló: {}",
@@ -526,32 +497,42 @@ fn parse_deb_purl(purl: &str) -> Option<(String, String, String)> {
     ))
 }
 
-fn current_osv_ecosystem(distribution: &str) -> Result<String, String> {
-    let contents = std::fs::read_to_string("/etc/os-release")
-        .map_err(|error| format!("No se pudo identificar la distribución: {error}"))?;
-    let values: std::collections::HashMap<_, _> = contents
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| (key, value.trim_matches('"')))
-        .collect();
-    match distribution {
-        "Ubuntu" => {
-            let version = values
-                .get("VERSION_ID")
-                .ok_or("Falta VERSION_ID en os-release")?;
-            let lts = values.get("VERSION_CODENAME").is_some() && version.ends_with(".04");
-            Ok(if lts {
-                format!("Ubuntu:{version}:LTS")
+fn purl_at_version(purl: &str, version: &str) -> Option<String> {
+    let (path, query) = purl.split_once('?').unwrap_or((purl, ""));
+    let (package, _) = path.rsplit_once('@')?;
+    let encoded = utf8_percent_encode(version, NON_ALPHANUMERIC);
+    Some(if query.is_empty() {
+        format!("{package}@{encoded}")
+    } else {
+        format!("{package}@{encoded}?{query}")
+    })
+}
+
+fn candidate_coverage(
+    vulnerability_ids: &[String],
+    candidate_ids: &std::collections::HashSet<String>,
+    candidate_version: &str,
+) -> (Vec<RemediationFindingStatus>, Vec<RemediationFindingStatus>) {
+    let mut covered = Vec::new();
+    let mut unresolved = Vec::new();
+    for id in vulnerability_ids {
+        let still_affected = candidate_ids.contains(id);
+        let status = RemediationFindingStatus {
+            vulnerability_id: id.clone(),
+            fixed_version: (!still_affected).then(|| candidate_version.to_owned()),
+            message: if still_affected {
+                "OSV sigue reportando el aviso para la versión candidata".into()
             } else {
-                format!("Ubuntu:{version}")
-            })
+                "OSV no reporta el aviso para la versión candidata".into()
+            },
+        };
+        if still_affected {
+            unresolved.push(status);
+        } else {
+            covered.push(status);
         }
-        "Debian" => values
-            .get("VERSION_ID")
-            .map(|version| format!("Debian:{version}"))
-            .ok_or_else(|| "Falta VERSION_ID en os-release".into()),
-        _ => Err("Distribución no soportada por la evaluación OSV".into()),
     }
+    (covered, unresolved)
 }
 
 fn valid_identifier(value: &str) -> bool {
@@ -565,6 +546,13 @@ fn valid_identifier(value: &str) -> bool {
 fn deb_version_lt(left: &str, right: &str) -> bool {
     Command::new("dpkg")
         .args(["--compare-versions", left, "lt", right])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+pub fn deb_version_at_least(version: &str, minimum: &str) -> bool {
+    Command::new("dpkg")
+        .args(["--compare-versions", version, "ge", minimum])
         .status()
         .is_ok_and(|status| status.success())
 }
@@ -605,6 +593,30 @@ mod tests {
     }
 
     #[test]
+    fn candidate_purl_keeps_distribution_and_uses_candidate_version() {
+        assert_eq!(
+            purl_at_version("pkg:deb/ubuntu/linux@6.8.0-139.139", "6.8.0-163.163").as_deref(),
+            Some("pkg:deb/ubuntu/linux@6%2E8%2E0%2D163%2E163")
+        );
+        assert_eq!(
+            purl_at_version("pkg:deb/debian/demo@1.0?arch=source", "1.1+deb").as_deref(),
+            Some("pkg:deb/debian/demo@1%2E1%2Bdeb?arch=source")
+        );
+    }
+
+    #[test]
+    fn candidate_coverage_marks_only_still_reported_ids_unresolved() {
+        let requested = vec!["OSV-1".into(), "OSV-2".into()];
+        let still_affected = std::collections::HashSet::from(["OSV-2".to_string()]);
+        let (covered, unresolved) = candidate_coverage(&requested, &still_affected, "2.0-1");
+        assert_eq!(covered.len(), 1);
+        assert_eq!(covered[0].vulnerability_id, "OSV-1");
+        assert_eq!(covered[0].fixed_version.as_deref(), Some("2.0-1"));
+        assert_eq!(unresolved.len(), 1);
+        assert_eq!(unresolved[0].vulnerability_id, "OSV-2");
+    }
+
+    #[test]
     fn command_arguments_are_restricted_to_package_and_deb_version_syntax() {
         assert!(valid_package_name("linux-headers-6.8.0-52-generic"));
         assert!(valid_package_name("libfoo:amd64"));
@@ -630,6 +642,9 @@ mod tests {
         assert!(deb_version_lt("1.0-1", "1.0-2"));
         assert!(!deb_version_lt("1.0-2", "1.0-2"));
         assert!(!deb_version_lt("2.0-1", "1.9-9"));
+        assert!(deb_version_at_least("1.0-2", "1.0-2"));
+        assert!(deb_version_at_least("1.0-3", "1.0-2"));
+        assert!(!deb_version_at_least("1.0-1", "1.0-2"));
     }
 
     #[test]
@@ -647,5 +662,20 @@ mod tests {
         assert!(simulation_installs_package(simulation, "libdemo", "1.2-1"));
         assert!(!simulation_installs_package(simulation, "other", "1.2-1"));
         assert!(!simulation_installs_package(simulation, "libdemo", "1.3-1"));
+    }
+
+    #[test]
+    fn batch_simulation_requires_each_candidate_and_rejects_removals() {
+        let specs = vec!["demo=1.2-1".into(), "other=3.0-1".into()];
+        let safe = "Inst demo [1.0-1] (1.2-1 repo)\nInst other [2.0-1] (3.0-1 repo)\n";
+        assert!(update_batch_simulation_is_safe(safe, &specs));
+        assert!(!update_batch_simulation_is_safe(
+            "Inst demo [1.0-1] (1.2-1 repo)\nRemv important [1.0]\n",
+            &specs
+        ));
+        assert!(!update_batch_simulation_is_safe(
+            "Inst demo [1.0-1] (1.2-1 repo)\n",
+            &specs
+        ));
     }
 }

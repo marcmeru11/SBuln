@@ -1,6 +1,39 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecurityUpdateCheckpoint {
+    pub saved_at: i64,
+    pub payload: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityUpdateApproval {
+    pub package_id: String,
+    pub package_name: String,
+    pub candidate_version: String,
+    pub installed_version: String,
+    pub covered_vulnerability_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecurityUpdateBatchPreview {
+    pub package_ids: Vec<String>,
+    pub already_current_package_ids: Vec<String>,
+    pub simulation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecurityUpdateBatchResult {
+    pub exit_code: i32,
+    pub output: String,
+    pub completed_package_ids: Vec<String>,
+    pub failed_package_ids: Vec<String>,
+    pub success: bool,
+    pub history_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageRemediationPlan {
     pub package_id: String,
     pub package_name: String,
