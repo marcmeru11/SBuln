@@ -12,6 +12,7 @@ use crate::core::{
         remediation::{CleanupPlan, PackageRemediationPlan, RemediationFindingStatus},
     },
     ports::vulnerability_sources::VulnerabilitySource,
+    services::deb_version,
 };
 
 pub fn prepare_package_plan(
@@ -244,15 +245,7 @@ pub fn execute_upgrade(
             "La versión instalada cambió desde que se preparó el plan; vuelve a evaluarlo".into(),
         );
     }
-    let candidate_is_newer = Command::new("dpkg")
-        .args([
-            "--compare-versions",
-            approved_candidate,
-            "gt",
-            approved_installed,
-        ])
-        .status()
-        .is_ok_and(|status| status.success());
+    let candidate_is_newer = deb_version::is_lt(approved_installed, approved_candidate);
     if !candidate_is_newer {
         return Err("apt ya no ofrece una versión más nueva que la instalada".into());
     }
@@ -559,17 +552,11 @@ fn valid_identifier(value: &str) -> bool {
 }
 
 fn deb_version_lt(left: &str, right: &str) -> bool {
-    Command::new("dpkg")
-        .args(["--compare-versions", left, "lt", right])
-        .status()
-        .is_ok_and(|status| status.success())
+    deb_version::is_lt(left, right)
 }
 
 pub fn deb_version_at_least(version: &str, minimum: &str) -> bool {
-    Command::new("dpkg")
-        .args(["--compare-versions", version, "ge", minimum])
-        .status()
-        .is_ok_and(|status| status.success())
+    deb_version::is_at_least(version, minimum)
 }
 fn valid_package_name(value: &str) -> bool {
     !value.is_empty()
